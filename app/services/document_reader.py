@@ -21,25 +21,32 @@ MONEY = r'\$?\s*\d[\d,]*\.\d{2}'
 
 
 class PlainHTML(HTMLParser):
+    """Minimal HTML-to-text converter for emails (drops script/style, keeps table cells as tabs)."""
     def __init__(self):
+        """Start with no collected text and not inside a hidden tag."""
         super().__init__(); self.parts=[]; self.hidden=0
     def handle_starttag(self, tag, attrs):
+        """Track hidden tags and turn block tags into line breaks."""
         if tag in ('script','style'): self.hidden+=1
         if tag in ('br','p','div','tr','table'): self.parts.append('\n')
     def handle_endtag(self, tag):
+        """Close hidden tags; table cells become tabs, blocks become new lines."""
         if tag in ('script','style'): self.hidden=max(0,self.hidden-1)
         if tag in ('td','th'): self.parts.append('\t')
         if tag in ('p','div','tr'): self.parts.append('\n')
     def handle_data(self, data):
+        """Keep visible text only."""
         if not self.hidden: self.parts.append(data)
 
 
 def ocr_image(image):
+    """Run local OCR on a PIL image (lazy import so the OCR model loads only when needed)."""
     from .local_ocr import read_image
     return read_image(image)
 
 
 def extract_document(data, filename):
+    """Turn uploaded bytes (PDF, image, CSV, .eml, HTML or text) into plain text for parsing. Max 10 MB / 5 PDF pages."""
     if not data or len(data)>MAX_BYTES:
         raise DomainError('Choose a document no larger than 10 MB.')
     extension=Path(filename).suffix.lower()
@@ -104,6 +111,7 @@ def extract_document(data, filename):
 
 
 def amount(value):
+    """Normalize a money string to '12.50' format, or '' if it is not a valid amount."""
     try:
         number=Decimal(re.sub(r'[$,\s]','',str(value)))
         if number.is_finite() and 0<=number<=Decimal('10000000'):
@@ -113,6 +121,7 @@ def amount(value):
 
 
 def suggested_category(name):
+    """Guess a product category from keywords in its name (milk -> Dairy alternatives, cup -> Supplies ...)."""
     name=name.lower()
     for category,words in [('Dairy alternatives',('milk','cream','cheese','yogurt')),
         ('Supplies',('cup','lid','napkin','bag','straw','packaging')),
@@ -123,12 +132,14 @@ def suggested_category(name):
 
 
 def line_item(name,qty='',cost='',sku='',warning=''):
+    """Build one editable item-line dict for the review screen."""
     name=re.sub(r'\s+',' ',name).strip(' |\t-')[:120]
     return dict(name=name,quantity=str(qty).strip(),cost=amount(cost),sku=sku[:60],
         category=suggested_category(name),unit='unit',price='',product_id='',location_id='',warning=warning)
 
 
 def parse_text(text):
+    """Parse extracted text into metadata (supplier, reference, totals...) and item lines (name, qty, unit cost)."""
     extraction=getattr(text,'extraction',{})
     text=text.replace('\r','')[:MAX_TEXT]
     lines=[line.strip() for line in text.split('\n') if line.strip()]

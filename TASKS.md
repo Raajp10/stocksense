@@ -27,3 +27,10 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] Migrations preserve existing application data; core and new workflow tests run on SQLite/PostgreSQL and in a browser.
 - [x] Refreshed 25-page report, screenshots, handoff, fresh installation and 95 passing local tests (84 service/configuration/HTTP + 11 browser).
 - [x] Expanded-release hosted CI passed: https://github.com/Raajp10/stocksense/actions/runs/40989654598
+
+## November 29 handoff polish
+
+- [x] Docstrings/comments added to every Python module and function, JS files and templates (documentation only; AST-verified no logic change).
+- [x] HOW_TO_RUN folder: step-by-step guide, code map, macOS/Windows start scripts, fresh dated demo database script.
+- [x] README now has explicit Problem, Technologies and Prerequisites sections.
+- [x] 142 tests pass (126 SQLite, 126 PostgreSQL, 16 browser); fresh-install check passed; report rebuilt (25 pages) with current evidence and AI disclosure.

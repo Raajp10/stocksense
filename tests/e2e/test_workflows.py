@@ -1,3 +1,4 @@
+"""Playwright browser tests: real clicks through sale, transfer, orders, scanner, imports, reviews, Ask, mobile."""
 import threading
 import os
 from pathlib import Path

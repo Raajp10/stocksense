@@ -1,3 +1,4 @@
+"""Service-level tests: reorder maths, atomic stock moves, idempotency, concurrency, rollback, counts."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date,datetime,timedelta
 from zoneinfo import ZoneInfo

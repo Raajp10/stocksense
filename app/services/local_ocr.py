@@ -35,7 +35,9 @@ HEADERS = {'sku':'sku','itemcode':'sku','productcode':'sku','code':'sku',
 
 
 class DocumentText(str):
+    """A str that also carries OCR layout details (`extraction`) for diagnostics."""
     def __new__(cls,text,extraction=None):
+        """Create the string and attach the extraction info."""
         obj=super().__new__(cls,text)
         obj.extraction=extraction or {}
         return obj
@@ -43,6 +45,7 @@ class DocumentText(str):
 
 @dataclass(frozen=True)
 class Cell:
+    """One recognized text box from OCR with its bounding box."""
     x0: float
     y0: float
     x1: float
@@ -50,15 +53,19 @@ class Cell:
     text: str
     score: float = 1.0
 
+    # Horizontal centre of the box.
     @property
     def cx(self): return (self.x0+self.x1)/2
+    # Vertical centre of the box.
     @property
     def cy(self): return (self.y0+self.y1)/2
+    # Box height (never zero).
     @property
     def height(self): return max(0.1,self.y1-self.y0)
 
 
 def label(cell):
+    """If the cell is a known field label like 'Total:' return (field, inline value)."""
     text=cell.text.strip()
     if ':' in text:
         key,value=text.split(':',1)
@@ -70,6 +77,7 @@ def label(cell):
 
 
 def group_rows(cells):
+    """Group text boxes into visual rows by vertical position."""
     rows=[]
     for cell in sorted(cells,key=lambda c:(c.cy,c.x0)):
         candidates=[row for row in rows if abs(median(c.cy for c in row)-cell.cy)<=min(median(c.height for c in row),cell.height)*.55]
@@ -81,6 +89,7 @@ def group_rows(cells):
 
 
 def field_value(cell,cells,kind):
+    """Find the value printed next to (or under) a label cell."""
     inline=label(cell)[1]
     if inline: return inline
     # A value beside the label must be on its row and before the next label.
@@ -101,6 +110,7 @@ def field_value(cell,cells,kind):
 
 
 def reconstruct(cells):
+    """Rebuild invoice text (header fields + item table rows) from positioned OCR cells."""
     if not cells: raise DomainError('No readable text was found. Try a sharper, straight-on image.')
     rows=group_rows(cells)
     fields={}
@@ -157,11 +167,13 @@ def normalize_pdf_layout(text):
 
 @lru_cache(maxsize=1)
 def engine():
+    """Create the RapidOCR (PP-OCRv4 ONNX, CPU) engine."""
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR(intra_op_num_threads=2,inter_op_num_threads=1)
 
 
 def read_image(image):
+    """OCR a photo/scan of a bill locally and return reconstructed text (no cloud service)."""
     if image.width*image.height>16_000_000:
         raise DomainError('Document image exceeds 16 megapixels.')
     image=ImageOps.exif_transpose(image).convert('RGB')

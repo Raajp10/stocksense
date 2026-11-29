@@ -1,6 +1,9 @@
+// Shared page behaviour for all StockSense pages (no frameworks, no CDN).
 'use strict';
 document.addEventListener('DOMContentLoaded',()=>{
+// Print buttons (labels, count sheets).
 document.querySelectorAll('[data-print]').forEach(button=>button.addEventListener('click',()=>window.print()));
+// Prevent double-submitting any form (a second click is ignored while the first is sending).
 document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',event=>{
   if(event.defaultPrevented)return;
   if(form.dataset.busy==='true'){event.preventDefault();return;}
@@ -17,6 +20,7 @@ window.addEventListener('pageshow',()=>{
  document.querySelectorAll('form').forEach(f=>delete f.dataset.busy);
  document.querySelectorAll('button[data-original]').forEach(b=>{b.disabled=false;b.removeAttribute('aria-disabled');b.classList.remove('is-busy');b.textContent=b.dataset.original;});
 });
+// Bill import review: supplier autofill, add/remove item rows, apply one delivery location to all rows.
 const importLines=document.getElementById('import-lines');
 if(importLines){
  let nextIndex=1000;
@@ -58,6 +62,7 @@ if(importLines){
  defaultLocation.addEventListener('change',()=>defaultLocation.setCustomValidity(''));
  if(!importLines.children.length)document.getElementById('add-import-line').click();
 }
+// Stock review creation: search/filter products, select all/clear, live 'products x locations' row count.
 document.querySelectorAll('[data-selection-form]').forEach(form=>{
  const items=[...form.querySelectorAll('[data-selection-item]')];
  const search=form.querySelector('[data-selection-search]'),category=form.querySelector('[data-selection-category]');
@@ -80,6 +85,7 @@ document.querySelectorAll('[data-selection-form]').forEach(form=>{
  }));
  form.addEventListener('change',update);update();
 });
+// Dashboard daily sales line chart (Chart.js, data embedded in the page as JSON).
 const chartElement=document.getElementById('sales-chart');
 if(chartElement && window.Chart){
  const data=JSON.parse(document.getElementById('chart-data').textContent);
@@ -87,6 +93,7 @@ if(chartElement && window.Chart){
 }
 
 });
+// Quick bill receive: add/remove item rows and keep the submit button label in sync.
 const quickItems=document.getElementById('quick-items');
 if(quickItems){
  let quickIndex=1000;
@@ -96,4 +103,5 @@ if(quickItems){
  document.getElementById('quick-add-item').addEventListener('click',()=>{quickItems.insertAdjacentHTML('beforeend',document.getElementById('quick-item-template').innerHTML.replaceAll('__index__',String(quickIndex++)));wireQuick(quickItems.lastElementChild);quickItems.lastElementChild.querySelector('input[name$=_name]').focus();updateQuick();});
  updateQuick();
 }
+// Ask StockSense: clicking an example question fills and submits the form.
 document.querySelectorAll('[data-ask-example]').forEach(button=>button.addEventListener('click',()=>{const form=document.getElementById('ask-form');form.querySelector('[name=question]').value=button.dataset.askExample;form.requestSubmit();}));

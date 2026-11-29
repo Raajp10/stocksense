@@ -1,3 +1,4 @@
+"""Stock review (stocktake) pages: list, create, count, review and export count sheets."""
 from uuid import uuid4
 from flask import Blueprint,render_template,request,redirect,url_for,flash,abort
 from flask_login import login_required,current_user
@@ -16,6 +17,7 @@ reviews=Blueprint('reviews',__name__)
 @reviews.get('/stocktakes')
 @login_required
 def list_reviews():
+    """List count sheets (staff only see unassigned or their own) and the create form for owners."""
     query=select(CountSession).where(CountSession.store_id==current_user.store_id)
     if current_user.role!='owner': query=query.where((CountSession.assignee_id==None)|(CountSession.assignee_id==current_user.id))
     sessions=db.session.scalars(query.order_by(CountSession.id.desc())).all()
@@ -26,6 +28,7 @@ def list_reviews():
 @reviews.post('/stocktakes/new')
 @owner_required
 def new_review():
+    """Owner: create a count sheet from the selected products and locations."""
     try:
         session=create_session(current_user,request.form.get('title',''),request.form.get('reason',''),
             request.form.getlist('product_ids'),request.form.getlist('location_ids'),request.form.get('assignee_id'),
@@ -39,6 +42,7 @@ def new_review():
 @reviews.route('/stocktakes/<int:ident>',methods=['GET','POST'])
 @login_required
 def detail(ident):
+    """Count sheet page: staff enter/save/submit counts; owner approves, rejects or requests a recount."""
     session=find(CountSession,ident)
     try: accessible(session,current_user)
     except DomainError: abort(404)
@@ -76,6 +80,7 @@ def detail(ident):
 @reviews.get('/stocktakes/<int:ident>/export.csv')
 @login_required
 def export(ident):
+    """Download a count sheet as CSV."""
     session=find(CountSession,ident)
     try: accessible(session,current_user)
     except DomainError: abort(404)

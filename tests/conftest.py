@@ -1,3 +1,4 @@
+"""Shared pytest fixtures: a fresh migrated database, two stores, owner/staff users and sample stock."""
 import os
 from datetime import timedelta
 import pytest

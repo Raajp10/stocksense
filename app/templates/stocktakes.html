@@ -1,3 +1,4 @@
+{# stocktakes.html: Stock reviews list and create form. -#}
 {% extends 'base.html' %}{% block content %}
 <div class="page-heading"><div><span class="eyebrow">COUNT THE SHELVES. TRUST THE NUMBERS.</span><h1>Stock reviews</h1><p class="muted">Plan an annual stocktake, a category check, or a location review. Count many items on one sheet.</p></div><a class="btn btn-outline-secondary" href="{{url_for('inventory.counts',individual=1)}}">Quick single-item correction</a></div>
 <div class="workflow-steps"><span>1 · Owner requests a sheet</span><span>2 · Team physically counts</span><span>3 · Owner reviews differences</span><span>4 · Approve or ask for recount</span></div>

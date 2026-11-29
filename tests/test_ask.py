@@ -1,3 +1,4 @@
+"""Ask StockSense tests: plan validation, built-in interpreter, model fallback, store scoping, no writes."""
 from datetime import date,timedelta,datetime
 from io import BytesIO
 import json

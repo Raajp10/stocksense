@@ -1,3 +1,4 @@
+{# import_line.html: Partial: one item row in the full bill review. -#}
 <article class="import-line" data-import-line>
 <input type="hidden" name="line_key" value="{{index}}">
 <div class="import-line-top"><strong>Item <span data-line-number>{{index+1 if index is number else 'new'}}</span></strong><button class="btn btn-sm btn-outline-danger" type="button" data-remove-line>Remove item</button></div>

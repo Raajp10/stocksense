@@ -1,3 +1,4 @@
+"""Configuration tests: production secret rules, secure cookies and security headers."""
 import pytest
 from app import create_app
 

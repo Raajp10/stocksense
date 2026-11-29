@@ -1,3 +1,4 @@
+"""Purchase-order workflow: build supplier drafts from reorder suggestions, then edit, approve or cancel them."""
 from sqlalchemy import select
 from ..extensions import db
 from ..models import PurchaseOrder, PurchaseOrderItem, Product, Supplier, Location, now
@@ -6,10 +7,12 @@ from .reorder import recommendations
 
 
 def create_drafts(actor, destination_id, selected=None):
+    """Owner action: create one draft purchase order per supplier from current reorder suggestions (optionally only `selected` products)."""
     try:
         actor = lock_store(actor, owner=True)
         scoped(Location, destination_id, actor.store_id, active=True)
         rows = recommendations(actor.store_id)
+        # Group suggested products by supplier: one draft order per supplier.
         groups = {}
         for row in rows:
             p, supplier = row["product"], row["supplier"]
@@ -33,6 +36,10 @@ def create_drafts(actor, destination_id, selected=None):
 
 
 def change_order(actor, order_id, action, edits=None, override_reason=""):
+    """Owner action on an order: 'edit' or 'approve' a draft, or 'cancel' a draft/approved order.
+
+    Approving more than the current suggestion requires a written override reason.
+    """
     try:
         actor = lock_store(actor, owner=True)
         order = scoped(PurchaseOrder, order_id, actor.store_id)
@@ -56,6 +63,7 @@ def change_order(actor, order_id, action, edits=None, override_reason=""):
                         item.quantity, item.destination_id = qty, dest
             if not order.items:
                 raise DomainError("Keep at least one order line, or cancel this draft.")
+            # Re-check demand at approval time; buying more than suggested needs a reason.
             if action == "approve":
                 scoped(Supplier, order.supplier_id, actor.store_id, active=True)
                 current = {r["product"].id:r for r in recommendations(actor.store_id)}

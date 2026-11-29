@@ -1,3 +1,4 @@
+"""Local OCR tests on a real invoice image (incl. resized/tilted variants) and PDF/email parsing."""
 from decimal import Decimal
 from pathlib import Path
 from io import BytesIO

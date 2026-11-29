@@ -1,3 +1,9 @@
+"""Core stock engine: every stock change goes through execute().
+
+Rules: authorize -> check the submission token (no double submits) -> update
+balances with a 'never below zero' guard -> write ledger rows -> commit all
+together. Any error rolls the whole action back.
+"""
 import hashlib
 import json
 import re
@@ -9,6 +15,7 @@ from .common import DomainError, scoped, lock_store, whole
 
 
 def balance(store_id, product_id, location_id):
+    """Return the StockBalance row for one product at one location (or None)."""
     row = db.session.scalar(select(StockBalance).where(
         StockBalance.store_id == store_id, StockBalance.product_id == product_id,
         StockBalance.location_id == location_id))
@@ -16,6 +23,7 @@ def balance(store_id, product_id, location_id):
 
 
 def quantity(store_id, product_id, location_id=None):
+    """Units on hand for a product: one location if given, otherwise the total across all locations."""
     query = select(func.coalesce(func.sum(StockBalance.quantity), 0)).where(
         StockBalance.store_id == store_id, StockBalance.product_id == product_id)
     if location_id is not None:
@@ -24,6 +32,11 @@ def quantity(store_id, product_id, location_id=None):
 
 
 def move(actor, op, product, location_id, delta, reason, kind=None):
+    """Apply `delta` units to one product/location and write the matching ledger row.
+
+    The UPDATE only succeeds if the result stays >= 0, so stock can never go negative,
+    even with concurrent requests.
+    """
     scoped(Location, location_id, actor.store_id, active=True)
     row = balance(actor.store_id, product.id, location_id)
     if row is None:
@@ -42,9 +55,16 @@ def move(actor, op, product, location_id, delta, reason, kind=None):
 
 
 def execute(actor, kind, payload, token):
-    """One transaction for authorization, idempotency, balances, ledger and receipt."""
+    """One transaction for authorization, idempotency, balances, ledger and receipt.
+
+    kind: sale | receipt | transfer | opening | order_receipt | document_receipt |
+    document_reversal | count_session | adjustment.
+    `token` is a one-time id from the form: resending the same form returns the
+    first result instead of recording the sale twice.
+    """
     try:
         actor = lock_store(actor, owner=kind in ("opening", "adjustment", "document_reversal", "count_session"))
+        # Idempotency: the same token + same data returns the first result; same token + different data is refused.
         if not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", token or ""):
             raise DomainError("Invalid submission token. Reload the form.")
         fingerprint = hashlib.sha256(json.dumps({"kind": kind, "actor": actor.id,
@@ -57,11 +77,13 @@ def execute(actor, kind, payload, token):
             result = dict(previous.result, duplicate=True)
             db.session.commit()
             return result
+        # New action: save its receipt row first so ledger rows can reference it.
         op = Operation(store_id=actor.store_id, token=token, fingerprint=fingerprint,
                        kind=kind, actor_id=actor.id)
         db.session.add(op)
         db.session.flush()
         result = {"operation_id": op.id}
+        # Single-product actions.
         if kind in ("sale", "receipt", "transfer", "opening"):
             product = scoped(Product, whole(payload["product_id"], 1), actor.store_id, active=True)
             if kind == "sale" and product.price_cents <= 0:
@@ -92,6 +114,7 @@ def execute(actor, kind, payload, token):
                         actor_id=actor.id, operation_id=op.id))
             db.session.flush()
             result.update(product_id=product.id, total=quantity(actor.store_id, product.id))
+        # Receive a whole approved purchase order (all lines or nothing).
         elif kind == "order_receipt":
             order = scoped(PurchaseOrder, whole(payload["order_id"], 1), actor.store_id)
             if order.status != "approved":
@@ -112,6 +135,7 @@ def execute(actor, kind, payload, token):
         elif kind == "count_session":
             from .stocktakes import approve_session
             result.update(approve_session(actor,op,payload))
+        # Owner approves a single count: refuse if stock moved after it was counted.
         elif kind == "adjustment":
             count = scoped(StockCountRequest, whole(payload["count_id"], 1), actor.store_id)
             if count.status != "pending":
@@ -129,12 +153,14 @@ def execute(actor, kind, payload, token):
         op.result = result
         db.session.commit()
         return dict(result, duplicate=False)
+    # Any failure undoes every change made in this action.
     except Exception:
         db.session.rollback()
         raise
 
 
 def submit_count(actor, product_id, location_id, counted, reason):
+    """Save a staff member's single physical count as a pending request for the owner to approve."""
     try:
         actor = lock_store(actor)
         product = scoped(Product, product_id, actor.store_id, active=True)
@@ -155,6 +181,7 @@ def submit_count(actor, product_id, location_id, counted, reason):
 
 
 def reconciliation(store_id):
+    """Check that every balance equals the sum of its ledger movements. Returns a list of mismatches (empty = healthy)."""
     balances = db.session.scalars(select(StockBalance).where(StockBalance.store_id == store_id)).all()
     problems = []
     keys = {(b.product_id, b.location_id): b.quantity for b in balances}
