@@ -1,3 +1,4 @@
+"""Dashboard figures: revenue, units, stock value, fastest/slowest sellers, daily sales chart and recent activity."""
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, func
@@ -9,6 +10,7 @@ from .common import DomainError
 
 
 def report(store_id, start=None, end=None):
+    """Build all dashboard numbers for a date range (default: last 30 days, max 367 days)."""
     store = db.session.get(Store, store_id)
     today = datetime.now(ZoneInfo(store.timezone)).date()
     try:
@@ -29,6 +31,7 @@ def report(store_id, start=None, end=None):
         units[sale.product_id] = units.get(sale.product_id, 0)+sale.quantity
         day = sale.effective_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(store.timezone)).date().isoformat()
         daily[day] += sale.quantity
+    # Rank products by units sold (ties by name) for fastest/slowest lists.
     ranked = sorted(((by_id[k], v) for k,v in units.items()), key=lambda t:(-t[1], t[0].name))
     active_ranked = [(p,q) for p,q in ranked if not p.archived]
     recs = recommendations(store_id)

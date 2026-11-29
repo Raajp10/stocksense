@@ -26,10 +26,12 @@ Do not answer with facts. Return query arguments only. Schema: '''+json.dumps(SC
 
 
 class ProviderError(ValueError):
+    """The AI provider failed or returned something invalid; caller falls back to built-in rules."""
     pass
 
 
 def post_json(url,payload,headers=None):
+    """POST JSON to a fixed model endpoint with a timeout and a 64 KB response limit."""
     request=Request(url,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json',**(headers or {})},method='POST')
     try:
         with urlopen(request,timeout=current_app.config['ASK_TIMEOUT']) as response:
@@ -41,6 +43,7 @@ def post_json(url,payload,headers=None):
 
 
 def model_plan(question,context,today):
+    """Ask Ollama (local) or Gemini to choose a query plan (tool + arguments). Returns (plan, engine label)."""
     provider=current_app.config['ASK_PROVIDER']
     prompt=json.dumps({'today':today.isoformat(),'previous_query':context or {},'question':question})
     if provider=='ollama':

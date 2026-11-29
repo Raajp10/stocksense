@@ -1,3 +1,4 @@
+{# import_quick_line.html: Partial: one item row in the quick bill flow. -#}
 <article class="quick-item" data-quick-item data-import-line>
 <input type="hidden" name="line_key" value="{{index}}">
 <div class="quick-item-main"><span class="quick-item-icon" aria-hidden="true">▦</span><label>Product<input class="form-control" name="line_{{index}}_name" value="{{line.get('name','')}}" maxlength="120" required></label><label>Quantity<input class="form-control" type="number" min="1" step="1" name="line_{{index}}_quantity" value="{{line.get('quantity','')}}" required></label><label>Unit cost ($)<input class="form-control" type="number" min="0" step="0.01" name="line_{{index}}_cost" value="{{line.get('cost','')}}" required></label><button class="btn btn-sm btn-outline-danger" type="button" data-quick-remove aria-label="Remove {{line.get('name','item')}}">Remove</button></div>

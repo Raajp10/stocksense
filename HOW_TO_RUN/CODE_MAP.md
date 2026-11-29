@@ -1,0 +1,98 @@
+# StockSense code map
+
+This file describes what each part of the code does. Every Python file also starts with a docstring explaining itself, and every function has a one-line docstring.
+
+## How one request flows
+
+```
+Browser (Jinja page + app.js / scanner.js)
+   │  HTML form POST with a CSRF token and a one-time submission token
+   ▼
+Blueprint view (app/routes.py, documents.py, reviews.py, assistant.py)
+   │  checks login and role, reads the form, catches DomainError → friendly message
+   ▼
+Service (app/services/*.py)          ← all business rules live here
+   │  lock_store() → validate → change balances + ledger → commit (or roll back everything)
+   ▼
+Models (app/models.py) → SQLite or PostgreSQL via SQLAlchemy
+```
+
+Rule of thumb: **views never change stock themselves**. They call `services/inventory.execute()` (or another service), which does everything in one transaction.
+
+## Top level
+
+| Path | What it does |
+|---|---|
+| `app/` | The Flask web application |
+| `migrations/` | Alembic database migrations (`flask db upgrade` creates or updates the tables) |
+| `tests/` | pytest unit/service/HTTP tests; `tests/e2e/` holds the Playwright browser tests |
+| `scripts/` | Launcher, report builder, screenshot capture, fresh-install check |
+| `docs/` | Report PDF and its source, architecture, requirements, test evidence, demo script, AI disclosure |
+| `HOW_TO_RUN/` | This guide and the start scripts |
+| `pyproject.toml`, `uv.lock` | Dependencies, locked to exact versions |
+| `requirements.txt` | The same dependencies for plain `pip` |
+| `.env.example` | Template for private settings (copy it to `.env`) |
+| `render.yaml` | Prepared cloud-hosting config (Render). Not deployed; hosting is a future step |
+| `.github/workflows/ci.yml` | GitHub Actions runs the tests on SQLite, PostgreSQL and a browser on every push |
+
+## `app/`: web layer
+
+| File | What it does | Main URLs |
+|---|---|---|
+| `__init__.py` | `create_app()`: settings, database, login, CSRF, security headers, registers blueprints | `/health` |
+| `extensions.py` | The shared `db`, `login`, `csrf` and `migrate` objects | |
+| `models.py` | All database tables (Store, User, Supplier, Product, Location, StockBalance, StockMovement, Sale, PurchaseOrder, CountSession …) | |
+| `routes.py` | Login, dashboard, products, scan, sales/receipts/transfers, refills, counts, reorder, orders, CSV exports, owner settings | `/login`, `/`, `/products`, `/scan`, `/inventory/<kind>`, `/refills`, `/reorder`, `/orders`, `/exports/*.csv`, `/manage/*` |
+| `documents.py` | Receive & import bills, receipts, PDFs and emails | `/imports` |
+| `reviews.py` | Stock reviews (stocktakes) | `/stocktakes` |
+| `assistant.py` | Ask StockSense page (owner only) | `/ask` |
+| `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |
+| `templates/` | Jinja HTML pages. Each one starts with a `{# … #}` comment saying what it is | |
+| `static/app.js` | Double-submit guard, import row editing, stock review selection, dashboard chart, Ask examples | |
+| `static/scanner.js` | Camera QR scanning with jsQR | |
+| `static/vendor/` | Bootstrap, Chart.js and jsQR bundled locally (works offline), with their licenses | |
+
+## `app/services/`: business logic
+
+| File | What it does |
+|---|---|
+| `common.py` | `DomainError`, `scoped()` (store-safe lookup), `lock_store()` (write lock + role check), `whole()` (number validation) |
+| `inventory.py` | **Stock engine.** `execute()` records sale, receipt, transfer, opening, order receipt, bill receipt, reversal or count approval atomically, with duplicate-submit protection. `reconciliation()` |
+| `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − stock − incoming`, plus shelf refill suggestions |
+| `orders.py` | Draft purchase orders per supplier; edit, approve (override reason if over the suggestion), cancel |
+| `reporting.py` | Dashboard numbers and chart data |
+| `scan.py` | QR payload or SKU → product |
+| `media.py` | Safe photo upload (type, size and pixel limits; resize; JPEG) |
+| `stocktakes.py` | Count sheets: create, count (blind), submit, approve all at once, recount, reject, cancel |
+| `document_reader.py` | Bytes (PDF, image, CSV, email, HTML, text) → text → supplier details + item lines |
+| `local_ocr.py` | Local OCR (RapidOCR ONNX on the CPU) that rebuilds invoice tables from text positions |
+| `document_checks.py` | Exact money checks: qty × cost = line total; items + tax + shipping − discount = total |
+| `documents.py` | Import drafts, review saving, supplier/product matching, receive stock, create an order, reverse a receipt |
+| `quick_receive.py` | The simple upload → check items → add stock form, shared by owners and workers |
+| `ask.py` | Ask StockSense: picks one **read-only** tool, runs it on this store's data, builds the answer table |
+| `ask_provider.py` | Calls Ollama (local) or Gemini to choose the tool. The model never sees data and never writes SQL |
+
+## Key safety ideas (useful for questions in the demo)
+
+- **Store isolation:** every table has `store_id`, every query filters by it, and composite foreign keys block links between stores.
+- **No negative stock:** `UPDATE … WHERE quantity + delta >= 0`. If no row is updated, the action fails.
+- **Atomic:** a balance change and its ledger row commit together, or nothing commits.
+- **No double submit:** each form has a one-time token. The same token returns the first result.
+- **Concurrency:** `lock_store()` serializes writers per store, so two cashiers can't both sell the last unit.
+- **Stale counts:** a count saves the balance `version`. If stock moved since then, approval is refused.
+- **Money:** always stored as integer cents; sale prices are copied at the time of sale.
+- **Roles:** owner-only routes use `@owner_required`, and services re-check the role on the server.
+
+## Tests
+
+| File | Covers |
+|---|---|
+| `tests/conftest.py` | Fixtures: migrated temporary database, two stores, owner/staff users, sample stock |
+| `test_domain.py` | Reorder maths, atomic moves, idempotency, concurrency, rollback, counts |
+| `test_http.py` | Login, roles, store isolation, CSRF, pages, exports |
+| `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |
+| `test_invoice_ml.py` | OCR on a real invoice image (resized/tilted), PDF and email parsing |
+| `test_quick_receive.py` | Simple bill receive flow |
+| `test_ask.py` | Ask StockSense validation, fallback, scoping, no writes |
+| `test_config.py` | Production secret rule, secure cookies and security headers |
+| `e2e/test_workflows.py` | Real browser: sale, transfer, orders, scanner (synthetic camera), imports, reviews, Ask, mobile |

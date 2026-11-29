@@ -32,9 +32,11 @@ exports = Blueprint("exports", __name__)
 
 
 def owner_required(fn):
+    """Decorator: user must be signed in AND an owner, else 403 Forbidden."""
     @wraps(fn)
     @login_required
     def wrapped(*args, **kwargs):
+        """Inner wrapper that performs the owner check before calling the view."""
         if current_user.role != "owner":
             abort(403)
         return fn(*args, **kwargs)
@@ -42,10 +44,12 @@ def owner_required(fn):
 
 
 def sid():
+    """Store id of the signed-in user (every query is filtered by it)."""
     return current_user.store_id
 
 
 def find(model, ident, active=False):
+    """Load a record of the user's store or return 404."""
     try:
         return scoped(model, ident, sid(), active)
     except DomainError:
@@ -53,6 +57,7 @@ def find(model, ident, active=False):
 
 
 def rows(model, active=True):
+    """All records of a model for this store (non-archived by default)."""
     query = select(model).where(model.store_id == sid())
     if active and hasattr(model, "archived"):
         query = query.where(model.archived.is_(False))
@@ -60,6 +65,7 @@ def rows(model, active=True):
 
 
 def text_field(name, maxlen=100, required=True):
+    """Read and validate a required/optional text field from the submitted form."""
     value = request.form.get(name, "").strip()
     if (required and not value) or len(value) > maxlen:
         raise DomainError(f"{name.replace('_', ' ').title()} must be {'1' if required else '0'}–{maxlen} characters.")
@@ -67,6 +73,7 @@ def text_field(name, maxlen=100, required=True):
 
 
 def cents(name):
+    """Read a money field like '3.50' from the form and return cents."""
     try:
         value = Decimal(request.form.get(name, ""))
         if not value.is_finite() or value < 0 or value > Decimal("10000000") or value != value.quantize(Decimal("0.01")):
@@ -77,6 +84,7 @@ def cents(name):
 
 
 def fail(exc):
+    """Roll back, then flash a friendly error message (DomainError or database constraint)."""
     db.session.rollback()
     if isinstance(exc, IntegrityError):
         flash("That SKU, code, email or record already exists, or a related record is invalid.", "danger")
@@ -88,6 +96,7 @@ def fail(exc):
 
 @auth.route("/login", methods=["GET", "POST"])
 def login_view():
+    """GET: sign-in page. POST: check email + hashed password, then go to the dashboard."""
     if current_user.is_authenticated:
         return redirect(url_for("dashboard.index"))
     if request.method == "POST":
@@ -106,6 +115,7 @@ def login_view():
 @auth.post("/logout")
 @login_required
 def logout():
+    """Sign out and return to the login page."""
     logout_user()
     return redirect(url_for("auth.login_view"))
 
@@ -113,6 +123,7 @@ def logout():
 @dashboard.get("/")
 @login_required
 def index():
+    """Dashboard (Overview): KPIs, sales chart, fastest/slowest sellers, recent activity."""
     try:
         data = report(sid(), request.args.get("start"), request.args.get("end"))
     except DomainError as exc:
@@ -124,6 +135,7 @@ def index():
 @catalog.get("/products")
 @login_required
 def products():
+    """Product library with search, category/status/location filters, sorting and card/table view."""
     query = select(Product).where(Product.store_id == sid())
     if request.args.get("archived") != "1":
         query = query.where(Product.archived.is_(False))
@@ -159,6 +171,7 @@ def products():
 @catalog.route("/products/<int:ident>/edit", methods=["GET", "POST"])
 @owner_required
 def product_edit(ident=None):
+    """Owner: create a new product (with opening stock) or edit an existing one."""
     product = find(Product, ident, True) if ident else None
     if request.method == "POST":
         try:
@@ -199,6 +212,7 @@ def product_edit(ident=None):
 @catalog.get("/products/<int:ident>")
 @login_required
 def product_detail(ident):
+    """Product page: stock per location, history of movements, QR label link."""
     product = find(Product, ident)
     balances = [(l, quantity(sid(), product.id, l.id)) for l in rows(Location,False)]
     history = db.session.execute(select(StockMovement, Location.code, User.name).join(
@@ -210,6 +224,7 @@ def product_detail(ident):
 @catalog.post("/products/<int:ident>/photo")
 @owner_required
 def product_photo(ident):
+    """Owner: upload or remove a product photo."""
     product = find(Product, ident, True)
     key = None
     try:
@@ -234,6 +249,7 @@ def product_photo(ident):
 @catalog.get("/products/<int:ident>/photo")
 @login_required
 def photo(ident):
+    """Serve a product's stored photo."""
     product = find(Product, ident)
     if not product.image_key:
         return send_from_directory(current_app.static_folder, "placeholder.svg")
@@ -243,6 +259,7 @@ def photo(ident):
 @catalog.get("/products/<int:ident>/qr.png")
 @login_required
 def qr(ident):
+    """Generate the product's QR code as a PNG image."""
     p = find(Product,ident)
     buffer = BytesIO()
     qrcode.make(p.qr_payload).save(buffer, format="PNG")
@@ -253,12 +270,14 @@ def qr(ident):
 @catalog.get("/products/<int:ident>/label")
 @login_required
 def label(ident):
+    """Printable shelf label with the QR code."""
     return render_template("label.html", product=find(Product,ident))
 
 
 @catalog.post("/<entity>/<int:ident>/archive")
 @owner_required
 def archive(entity,ident):
+    """Owner: archive a product/supplier/location (hidden but history kept), only when it is safe."""
     model = {"products":Product,"suppliers":Supplier,"locations":Location}.get(entity)
     if not model:
         abort(404)
@@ -297,6 +316,7 @@ def archive(entity,ident):
 @catalog.post('/<entity>/<int:ident>/restore')
 @owner_required
 def restore(entity,ident):
+    """Owner: bring an archived record back."""
     model={'products':Product,'suppliers':Supplier,'locations':Location}.get(entity)
     if not model: abort(404)
     try:
@@ -315,6 +335,7 @@ def restore(entity,ident):
 @catalog.route("/manage/<entity>/<int:ident>",methods=["GET","POST"])
 @owner_required
 def manage(entity,ident=None):
+    """Owner settings pages for suppliers, locations and staff accounts (list, create, edit)."""
     model={"suppliers":Supplier,"locations":Location,"staff":User}.get(entity)
     if not model:
         abort(404)
@@ -359,6 +380,7 @@ def manage(entity,ident=None):
 @inventory.get("/locations")
 @login_required
 def locations():
+    """Stock locations page: search locations and see what each holds."""
     term=request.args.get("q","").lower().strip()[:100]
     locs=[l for l in rows(Location) if term in " ".join([l.code,l.name,l.area,l.aisle,l.shelf,l.bin]).lower()]
     balances=[]
@@ -373,6 +395,7 @@ def locations():
 @inventory.route("/scan",methods=["GET","POST"])
 @login_required
 def scan():
+    """Scan & record: camera QR or typed SKU -> finds the product -> continues to the chosen action."""
     mode=request.values.get("mode","lookup")
     if mode not in ("lookup","sale","receipt","transfer"):
         abort(400)
@@ -399,6 +422,7 @@ def scan():
 @inventory.route("/inventory/<kind>",methods=["GET","POST"])
 @login_required
 def action(kind):
+    """Record a sale, receipt (delivery) or transfer for one product; shows a confirmation with before/after stock."""
     if kind not in ("sale","receipt","transfer"):
         abort(404)
     product_id=request.values.get("product_id")
@@ -440,6 +464,7 @@ def action(kind):
 @inventory.route("/refills",methods=["GET","POST"])
 @login_required
 def refills():
+    """Shelf refill suggestions; owners can also create shelf rules here."""
     if request.method=="POST":
         if current_user.role!="owner":
             abort(403)
@@ -469,6 +494,7 @@ def refills():
 @inventory.post("/refills/<int:ident>/delete")
 @owner_required
 def delete_rule(ident):
+    """Owner: delete a shelf refill rule."""
     lock_store(current_user,True)
     db.session.delete(find(ShelfRule,ident))
     db.session.commit()
@@ -479,6 +505,7 @@ def delete_rule(ident):
 @inventory.route("/counts",methods=["GET","POST"])
 @login_required
 def counts():
+    """Single physical counts: staff submit, owner sees pending ones (default view redirects to stock reviews)."""
     if request.method=="GET" and request.args.get("individual")!="1":
         from .reviews import list_reviews
         return list_reviews()
@@ -496,6 +523,7 @@ def counts():
 @inventory.post("/counts/<int:ident>/<decision>")
 @owner_required
 def count_decision(ident,decision):
+    """Owner: approve (adjust stock) or reject a single count request."""
     find(StockCountRequest,ident)
     try:
         if decision=="approve":
@@ -518,6 +546,7 @@ def count_decision(ident,decision):
 @orders.route("/reorder",methods=["GET","POST"])
 @login_required
 def reorder():
+    """Reorder assistant page; owners can create supplier draft orders from the suggestions."""
     if request.method=="POST":
         if current_user.role!="owner":
             abort(403)
@@ -536,12 +565,14 @@ def reorder():
 @orders.get("/orders")
 @login_required
 def order_list():
+    """List all purchase orders."""
     return render_template("orders.html",orders=list(reversed(rows(PurchaseOrder,False))),suppliers={s.id:s for s in rows(Supplier,False)})
 
 
 @orders.route("/orders/<int:ident>",methods=["GET","POST"])
 @login_required
 def order_detail(ident):
+    """One purchase order: edit/approve/cancel (owner) or receive the delivery."""
     order=find(PurchaseOrder,ident)
     if request.method=="POST":
         action=request.form.get("action")
@@ -569,6 +600,7 @@ def order_detail(ident):
 @orders.post("/orders/<int:ident>/check-line")
 @login_required
 def check_line(ident):
+    """Check one line of an order during receiving."""
     order=find(PurchaseOrder,ident)
     try:
         p=resolve(sid(),request.form.get("code",""))
@@ -581,6 +613,7 @@ def check_line(ident):
 
 
 def csv_safe(value):
+    """Prefix values that start with = + - @ so spreadsheets don't run them as formulas (CSV injection)."""
     text=str(value)
     if text.lstrip().startswith(("=","+","-","@")) or text.startswith(("\t","\r","\n")):
         return "'"+text
@@ -588,6 +621,7 @@ def csv_safe(value):
 
 
 def csv_response(name,columns,data):
+    """Build a downloadable CSV file response."""
     output=StringIO(newline="")
     writer=csv.writer(output)
     writer.writerow(columns)
@@ -599,6 +633,7 @@ def csv_response(name,columns,data):
 @exports.get("/exports/<kind>.csv")
 @owner_required
 def export(kind):
+    """Owner CSV exports: inventory, sales or reorder list."""
     if kind=="inventory":
         data=[]
         for p in rows(Product,False):
@@ -627,6 +662,7 @@ def export(kind):
 @exports.get("/orders/<int:ident>/export.csv")
 @owner_required
 def order_export(ident):
+    """Owner: download one purchase order as CSV (ready to send to the supplier)."""
     order=find(PurchaseOrder,ident)
     supplier=find(Supplier,order.supplier_id)
     return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity","Unit cost cents","Line total cents"],

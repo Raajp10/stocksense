@@ -1,3 +1,4 @@
+"""End-to-end service tests for imports, purchasing, stock reviews and archiving."""
 from io import BytesIO
 import shutil
 from uuid import uuid4

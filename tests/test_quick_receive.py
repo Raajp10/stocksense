@@ -1,3 +1,4 @@
+"""Tests for the simple upload -> check items -> add stock bill flow for owners and workers."""
 from uuid import uuid4
 from sqlalchemy import select,func
 from app.extensions import db

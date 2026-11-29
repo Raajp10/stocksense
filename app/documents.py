@@ -1,3 +1,4 @@
+"""Receive & import pages: upload bills/receipts/emails, check items, add stock, or reverse a wrong receipt."""
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -21,6 +22,7 @@ imports=Blueprint('imports',__name__)
 
 
 def find_import(ident):
+    """Load an import of this store; staff may only open their own uploads."""
     draft=find(DocumentImport,ident)
     if current_user.role!='owner' and draft.created_by!=current_user.id: abort(404)
     return draft
@@ -29,6 +31,7 @@ def find_import(ident):
 @imports.route('/imports',methods=['GET','POST'])
 @login_required
 def index():
+    """Upload page + list of imports. POST: read the file/pasted text and create a draft."""
     if request.method=='POST':
         key=None
         try:
@@ -64,6 +67,7 @@ def index():
 @imports.route('/imports/<int:ident>',methods=['GET','POST'])
 @login_required
 def review(ident):
+    """Check items screen: correct names, quantities, costs, location, then add stock."""
     draft=find_import(ident)
     form_data=None
     if request.method=='POST':
@@ -102,6 +106,7 @@ def review(ident):
 @imports.route('/imports/<int:ident>/confirm',methods=['GET','POST'])
 @owner_required
 def confirm(ident):
+    """Owner full review: final confirmation before receiving or creating an order."""
     draft=find_import(ident)
     if request.method=='POST':
         try:
@@ -131,6 +136,7 @@ def confirm(ident):
 @imports.get('/imports/<int:ident>/source')
 @login_required
 def source(ident):
+    """Download the original uploaded file."""
     draft=find_import(ident)
     if not draft.source_key: abort(404)
     image=draft.source_key.endswith('.jpg')
@@ -141,6 +147,7 @@ def source(ident):
 @imports.post('/imports/<int:ident>/reread')
 @owner_required
 def reread(ident):
+    """Owner: re-run local OCR on the saved file and create a new draft (stock unchanged)."""
     previous=find(DocumentImport,ident)
     try:
         if not previous.source_key: raise DomainError('No saved source file is available. Upload the original image/PDF to read it again.')
@@ -162,6 +169,7 @@ def reread(ident):
 @imports.route('/imports/<int:ident>/reverse',methods=['GET','POST'])
 @owner_required
 def reverse(ident):
+    """Owner: preview and confirm reversing an incorrect receipt."""
     draft=find_import(ident)
     if request.method=='POST':
         try:
