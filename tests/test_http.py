@@ -1,3 +1,4 @@
+"""HTTP tests through Flask's test client: login, roles, store isolation, CSRF, pages and exports."""
 from io import BytesIO
 import re
 from sqlalchemy import select

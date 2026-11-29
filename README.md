@@ -2,6 +2,22 @@
 
 A location-aware inventory and reorder assistant for a small café or shop. Built by Raaj Patel for Software Design I. Owners manage stock and suppliers; staff record sales, deliveries, transfers and physical counts. The reorder assistant explains its numbers using recent recorded sales.
 
+**New here? Start with [HOW_TO_RUN/README.md](HOW_TO_RUN/README.md)** for step-by-step setup (macOS/Windows, double-click start scripts, demo-day fresh database) and [HOW_TO_RUN/CODE_MAP.md](HOW_TO_RUN/CODE_MAP.md) for what every file does.
+
+## Problem
+
+Small cafés, restaurants and shops track stock in notebooks or spreadsheets. They discover an item is gone only when a customer asks for it, and they over-order perishables that expire. Owners can't easily see what sells fastest, what is running low, or how much to order. StockSense keeps a live count from recorded sales and deliveries, warns before items run out, and suggests how much to order from each supplier based on recent sales.
+
+## Technologies used
+
+Python 3.12 · Flask + Jinja2 · SQLAlchemy + Alembic (Flask-Migrate) · SQLite (local) / PostgreSQL · Flask-Login + Werkzeug password hashing · Flask-WTF CSRF · Bootstrap 5 · Chart.js · jsQR (camera QR) · RapidOCR ONNX (local bill OCR) · pdfplumber/pypdf · Pillow · optional Ollama or Gemini (Ask StockSense) · pytest · Playwright · GitHub Actions · uv.
+
+## Prerequisites
+
+- Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) (uv installs Python 3.12 automatically)
+- macOS, Linux or Windows; Chrome for the camera scanner
+- Optional: PostgreSQL (tests), Ollama (local AI)
+
 ## Run the local prototype
 
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, run:

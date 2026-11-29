@@ -1,3 +1,7 @@
+"""Command-line tools:
+  flask --app app seed-demo   -> create the demo café (18 products, 30 days of sales)
+  flask --app app reconcile   -> verify balances equal the ledger
+"""
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -34,6 +38,8 @@ def fixture_photo(directory, index, name):
 
 
 def seed(app, reference=None):
+    """Create the fictional demo store, users (passwords from .env), suppliers, locations, products, sales and orders. Refuses to overwrite."""
+    # Demo passwords come from .env; nothing secret is stored in the repository.
     owner_password=os.getenv('DEMO_OWNER_PASSWORD','')
     staff_password=os.getenv('DEMO_STAFF_PASSWORD','')
     if min(len(owner_password),len(staff_password))<10:
@@ -110,13 +116,16 @@ def seed(app, reference=None):
 
 
 def register_commands(app):
+    """Attach the seed-demo and reconcile commands to the Flask CLI."""
     @app.cli.command('seed-demo')
     @click.option('--reference-date',default=None,help='YYYY-MM-DD, for reproducible calculation fixtures.')
     def seed_demo(reference_date):
+        """CLI: flask seed-demo [--reference-date YYYY-MM-DD]."""
         seed(app,reference_date)
 
     @app.cli.command('reconcile')
     def reconcile():
+        """CLI: flask reconcile - exits with an error if any balance disagrees with its ledger."""
         problems=[]
         for store in db.session.scalars(select(Store)):
             problems.extend(reconciliation(store.id))

@@ -8,6 +8,7 @@ from .common import DomainError,scoped,whole
 
 
 def default_location(store_id):
+    """Default delivery location: the first backroom, otherwise the first location."""
     locations=db.session.scalars(select(Location).where(Location.store_id==store_id,Location.archived.is_(False)).order_by(Location.id)).all()
     return next((l.id for l in locations if l.kind=='backroom'),locations[0].id if locations else '')
 

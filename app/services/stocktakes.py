@@ -1,3 +1,9 @@
+"""Stock reviews (stocktakes): many products x many locations counted on one sheet.
+
+Flow: owner creates sheet -> staff count (blind: expected hidden) -> submit ->
+owner approves (all corrections in one transaction) / rejects / asks recount.
+`revision` = number of events, used to detect edits from another tab.
+"""
 from datetime import date
 from sqlalchemy import select
 from ..extensions import db
@@ -7,15 +13,18 @@ from .inventory import balance,quantity
 
 
 def event(session,actor,action,detail=''):
+    """Append an audit entry (who, what, when) to the sheet's event log."""
     session.events=list(session.events or [])+[dict(actor=actor.name,action=action,detail=detail,at=now().isoformat(timespec='seconds'))]
 
 
 def accessible(session,actor):
+    """Raise unless the user may see this sheet (owners: all; staff: unassigned or assigned to them)."""
     if session.store_id!=actor.store_id or (actor.role!='owner' and session.assignee_id not in (None,actor.id)):
         raise DomainError('Stock review not found or not assigned to you.')
 
 
 def create_session(actor,title,reason,product_ids,location_ids,assignee_id=None,blind=True,due_date=None):
+    """Owner creates a count sheet: one line per selected product x location (max 500), recording the expected quantity now."""
     try:
         actor=lock_store(actor,True)
         title=title.strip();reason=reason.strip()
@@ -48,6 +57,7 @@ def create_session(actor,title,reason,product_ids,location_ids,assignee_id=None,
 
 
 def record_counts(actor,ident,form,submit=False):
+    """Save entered counts (and notes); with submit=True every row must be filled and the sheet goes to the owner."""
     try:
         actor=lock_store(actor)
         session=scoped(CountSession,ident,actor.store_id);accessible(session,actor)
@@ -76,6 +86,7 @@ def record_counts(actor,ident,form,submit=False):
 
 
 def review_action(actor,ident,action,reason='',revision=None):
+    """Owner decision on a sheet: 'recount' (reset rows, keep old observations), 'reject', or 'cancel' an open sheet."""
     try:
         actor=lock_store(actor,True)
         session=scoped(CountSession,ident,actor.store_id)
@@ -105,6 +116,7 @@ def review_action(actor,ident,action,reason='',revision=None):
 
 
 def approve_session(actor,op,payload):
+    """Apply an approved sheet inside inventory.execute(): validate every row first, then move stock to the counted quantities."""
     from .inventory import move
     session=scoped(CountSession,whole(payload['session_id'],1),actor.store_id)
     if session.status!='submitted': raise DomainError('Only a submitted review can be approved.')

@@ -1,3 +1,10 @@
+"""StockSense application factory.
+
+create_app() builds the Flask app: reads settings from environment variables
+(.env), connects the database, turns on login/CSRF/migrations, registers every
+blueprint (page group) and adds security headers to every response.
+Run with:  uv run flask --app app run --port 5050
+"""
 import os
 import secrets
 from pathlib import Path
@@ -10,14 +17,22 @@ from .extensions import db, login, csrf, migrate
 
 @event.listens_for(Engine, "connect")
 def sqlite_constraints(connection, _):
+    """Turn on foreign keys and a 15 s lock wait for every SQLite connection (PostgreSQL ignores this)."""
     if isinstance(connection, sqlite3.Connection):
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=15000")
 
 
 def create_app(config=None):
+    """Create and configure the Flask application.
+
+    `config` lets tests override settings (e.g. a temporary database).
+    Production (APP_ENV=production) refuses to start without a strong SECRET_KEY;
+    locally a random key is generated once and saved in instance/session-secret.
+    """
     app = Flask(__name__, instance_relative_config=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    # Read settings from environment variables (.env). Production must set a strong SECRET_KEY.
     production = os.getenv("APP_ENV") == "production"
     secret = os.getenv("SECRET_KEY")
     if production and (not secret or len(secret) < 32 or secret.startswith("replace-")):
@@ -28,6 +43,7 @@ def create_app(config=None):
             secret_path.write_text(secrets.token_hex(32))
             secret_path.chmod(0o600)
         secret = secret_path.read_text().strip()
+    # Default: local SQLite file in instance/. Render/Heroku style postgres:// URLs are converted for psycopg.
     url = os.getenv("DATABASE_URL", "sqlite:///stocksense.db")
     if url.startswith("postgres://"):
         url = url.replace("postgres://", "postgresql+psycopg://", 1)
@@ -45,6 +61,7 @@ def create_app(config=None):
     if config:
         app.config.update(config)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+    # Attach extensions to this app.
     db.init_app(app)
     login.init_app(app)
     csrf.init_app(app)
@@ -54,9 +71,11 @@ def create_app(config=None):
 
     @login.user_loader
     def load_user(uid):
+        """Flask-Login callback: load the signed-in user from the session id; disabled users are logged out."""
         user = db.session.get(User, int(uid))
         return user if user and user.active else None
 
+    # Register page groups (blueprints): each is a set of related URLs.
     from .routes import auth, catalog, inventory, orders, dashboard, exports
     for blueprint in (auth, catalog, inventory, orders, dashboard, exports):
         app.register_blueprint(blueprint)
@@ -71,17 +90,20 @@ def create_app(config=None):
 
     @app.get("/health")
     def health():
+        """GET /health - simple uptime check that also proves the database answers."""
         db.session.execute(text("SELECT 1"))
         return {"status": "ok", "application": "StockSense"}
 
     @app.template_filter("money")
     def money(cents):
+        """Jinja filter: integer cents -> '$1,234.56'. Money is always stored as whole cents."""
         return f"${cents // 100:,}.{cents % 100:02d}"
 
     from .services.common import DomainError
 
     @app.errorhandler(DomainError)
     def domain_error(error):
+        """Show a friendly 400 page when a business rule (DomainError) is broken."""
         from werkzeug.exceptions import BadRequest
         return render_template("error.html", error=BadRequest(str(error))), 400
 
@@ -90,10 +112,12 @@ def create_app(config=None):
     @app.errorhandler(404)
     @app.errorhandler(413)
     def error_page(error):
+        """Render the shared error page for 400/403/404/413 errors."""
         return render_template("error.html", error=error), error.code
 
     @app.after_request
     def headers(response):
+        """Add browser security headers (CSP, no framing, camera only for this site) and disable HTML caching."""
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"

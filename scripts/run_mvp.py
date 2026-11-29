@@ -20,6 +20,7 @@ from app.services.inventory import reconciliation
 
 
 def main():
+    """Prepare (.env, migrate, seed, reconcile) and start the local server; --check prepares only, --port picks a port."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--port', type=int, default=5050)
     parser.add_argument('--check', action='store_true', help='Prepare and verify without starting the server')

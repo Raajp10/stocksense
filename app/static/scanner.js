@@ -1,3 +1,7 @@
+// Camera QR scanner for the Scan & record page.
+// Opens the back camera, reads frames into a canvas, decodes QR codes with jsQR
+// (bundled locally in static/vendor) and submits the first code found.
+// Typed SKU entry always works if the camera is denied or unavailable.
 'use strict';
 (()=>{
 const video=document.getElementById('camera'),canvas=document.getElementById('scan-canvas'),
@@ -6,8 +10,11 @@ status=document.getElementById('camera-status'),placeholder=document.getElementB
 code=document.getElementById('scan-code'),form=document.getElementById('scan-form');
 if(!video)return;
 let stream=null,running=false,recognized=false,pending=false,generation=0;
+// Stop the camera and reset the buttons.
 function stop(){generation++;running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;start.hidden=false;start.disabled=false;stopButton.hidden=true;placeholder.hidden=false;}
+// A QR code was found: stop scanning and submit it for server-side lookup (no stock changes yet).
 function accept(value){if(recognized||!value)return;recognized=true;stop();code.value=value;status.textContent='Product code found. Opening review…';form.requestSubmit();}
+// Grab one video frame (scaled to <=640 px), try to decode a QR code, repeat on the next animation frame.
 async function frame(){
  if(!running)return;
  if(video.readyState>=2){
@@ -20,6 +27,7 @@ async function frame(){
  }
  if(running)requestAnimationFrame(frame);
 }
+// Start camera: request permission, play the stream, begin scanning. `generation` cancels stale starts.
 start.addEventListener('click',async()=>{
  if(pending||running)return;pending=true;start.disabled=true;recognized=false;const current=++generation;
  try{
@@ -34,6 +42,7 @@ start.addEventListener('click',async()=>{
  finally{pending=false;start.disabled=false;}
 });
 stopButton.addEventListener('click',()=>{stop();status.textContent='Camera stopped. Manual code entry is available.';});
+// Always release the camera when leaving or hiding the page, or after submitting.
 window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();});
 form.addEventListener('submit',stop);
 })();

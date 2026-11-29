@@ -4,6 +4,7 @@ import re
 
 
 def cents(value):
+    """Parse '$1,234.50' into 123450 cents; None if invalid, negative or more than 2 decimals."""
     try:
         number=Decimal(str(value).replace('$','').replace(',','').strip())
         if not number.is_finite() or number<0 or number!=number.quantize(Decimal('.01')): return None
@@ -12,6 +13,7 @@ def cents(value):
 
 
 def inspect_document(metadata,lines):
+    """Check a reviewed bill: every line has qty x cost, line totals match, and items+tax+shipping-discount equal the printed total."""
     errors=[];warnings=[];items=0;complete=True
     for number,line in enumerate(lines,1):
         qty=str(line.get('quantity',''))

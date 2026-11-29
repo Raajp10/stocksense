@@ -11,7 +11,7 @@ Purdue University Northwest
 
 Instructor: OT Ajayi
 
-Prepared November 23, 2026
+Prepared November 29, 2026
 
 Repository: https://github.com/Raajp10/stocksense
 
@@ -19,7 +19,7 @@ This report describes the implemented application and the verification evidence 
 
 The required release uses Python 3.12, Flask, Jinja2, SQLAlchemy, SQLite/PostgreSQL, Bootstrap, Chart.js, pytest and Playwright. It includes QR-based product lookup, location balances, shelf refill suggestions and explainable supplier reorder recommendations.
 
-Implementation and report drafting received significant assistance from OpenAI Codex. The student is responsible for reviewing, understanding and defending the delivered work. Details are recorded in docs/ai-usage.md.
+Implementation and report drafting received significant assistance from OpenAI Codex; Claude (Anthropic) assisted with the final code-comment pass, run guide and report update. The student is responsible for reviewing, understanding and defending the delivered work. Details are recorded in docs/ai-usage.md.
 
 ---PAGE---
 # Contents and reading guide
@@ -308,7 +308,7 @@ The fixture creates an empty schema through Alembic, two stores, owner/staff acc
 
 The browser fixture runs a local threaded HTTP server and a real browser. It covers sale, transfer, draft/approval/receipt, catalog setup, photo upload, staff settings, mobile overflow and camera-denial fallback. A generated video stream contains an actual product QR image, allowing the real decoder to locate and parse it. This verifies software decoding behavior while explicitly excluding physical camera optics.
 
-Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
+The current release passed 142 automated tests: 126 service/configuration/HTTP cases on both SQLite and PostgreSQL, plus 16 Playwright browser workflows including Ask StockSense and the quick bill flow. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
 
 ---PAGE---
 # Chapter 5: Testing and Results
@@ -342,7 +342,7 @@ Camera denial is simulated through the browser API and must leave manual entry u
 # Chapter 5: Testing and Results
 ## 5.4 Executability, release and remaining checks
 
-The root README documents prerequisites, locked installation, private environment setup, migration, seeding, launch commands, safe account names, interface behavior and testing. The seed requires user-supplied passwords and refuses to overwrite an existing store. Local uploads and secrets are ignored by Git. Runtime assets and their licenses are included in the source distribution.
+A separate HOW_TO_RUN folder gives step-by-step macOS and Windows instructions, double-click start scripts, a fresh dated demo database command and a code map describing every module. Every Python module and function also carries an explanatory docstring. The root README documents prerequisites, locked installation, private environment setup, migration, seeding, launch commands, safe account names, interface behavior and testing. The seed requires user-supplied passwords and refuses to overwrite an existing store. Local uploads and secrets are ignored by Git. Runtime assets and their licenses are included in the source distribution.
 
 A fresh tracked-source rehearsal passed in a separate temporary directory: locked installation, empty-database migration, schema comparison, seed, reconciliation, and a two-worker Gunicorn process serving the health and login endpoints. PostgreSQL compatibility is supported by actual local test execution, while hosted proxy behavior and persistent storage remain separate checks. The Render blueprint describes a PostgreSQL database and durable media disk rather than writing uploads to the disposable source directory [6].
 
@@ -361,7 +361,7 @@ The project demonstrates several software design principles: separation of HTTP 
 
 The system has deliberate limits. Whole-number units exclude weighed ingredients and conversion. Full receipt excludes partial deliveries. The catalog does not manage lots, expiry, returns or recipes. Sales do not process payments. Recorded sales can understate demand during stockouts. Store-level writer serialization is appropriate for a small shop but would need performance evaluation before higher-volume use. New-token duplicate physical deliveries still require human discipline.
 
-Future improvements can follow the existing boundaries: previewed CSV catalog import, manufacturer barcode mapping, partial-receipt state design, explicit returns/revenue reversals, durable object storage, stronger operational monitoring and a tested read-only AI adapter. Any learned forecasting would require appropriate data and evaluation rather than replacing an explainable formula with an unsupported claim.
+Future improvements can follow the existing boundaries: previewed CSV catalog import, manufacturer barcode mapping, partial-receipt state design, explicit returns/revenue reversals, durable object storage, stronger operational monitoring, and a live-verified Gemini configuration for Ask StockSense. Any learned forecasting would require appropriate data and evaluation rather than replacing an explainable formula with an unsupported claim.
 
 The current handoff is the local prototype MVP requested by Raaj in response to the hosting question. A one-command launcher prepares and runs the application, and paid hosting is deferred. The public source and automated tests support evaluation. Physical-camera rehearsal, student defense and the scheduled course submission remain personal follow-up obligations. The prepared Render configuration supports a later deployment once account and cost choices are accepted.
 

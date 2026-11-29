@@ -1,4 +1,23 @@
-# Verification evidence — expanded business MVP, October 29, 2026
+# Verification evidence — current release, November 29, 2026
+
+Latest full run (after adding code comments and the HOW_TO_RUN guide; no application logic changed, verified by an AST comparison with docstrings removed). Environment: Linux x86_64, CPython 3.12.3, locked dependencies, PostgreSQL 16, Playwright 1.64.1 Chromium.
+
+| Command / check | Actual result | Evidence |
+|---|---|---|
+| `TZ=UTC uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-sqlite.xml` | 126 passed | `evidence-sqlite.xml` |
+| `TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-postgres.xml` | 126 passed | `evidence-postgres.xml` |
+| `uv run pytest tests/e2e -q --junitxml=docs/evidence-browser.xml` | 16 passed | `evidence-browser.xml` |
+| `TZ=UTC uv run pytest -q --junitxml=docs/evidence-mvp.xml` | 142 passed (126 service/HTTP/config + 16 browser) | `evidence-mvp.xml` |
+| `uv run python scripts/fresh_install_check.py` | Passed: fresh launcher, credentials, migration, seed, reconcile, two-worker Gunicorn login | Isolated temporary directory |
+| `./HOW_TO_RUN/fresh_demo.sh --check` | Passed: new dated demo database; Oat milk 84 sold / 14 days, target 30, stock 8, suggestion 22 | Matches proposal example |
+| Hosted GitHub Actions before this update | Passed (Ask StockSense release `417e552`) | https://github.com/Raajp10/stocksense/actions/runs/45250542305 |
+| Physical camera on actual demo device | Not run | Requires Raaj's device rehearsal |
+
+The sections below are the historical record of earlier releases.
+
+---
+
+# Earlier verification — expanded business MVP, October 29, 2026
 
 Environment: macOS x86_64, CPython 3.12.14, locked Python dependencies, SQLite and PostgreSQL 14.18. Browser: Playwright 1.64.1 Chromium (plus an initial run through installed Chrome). Test databases and records are disposable and synthetic.
 

@@ -1,3 +1,4 @@
+{# import_reverse.html: Preview and confirm reversing an incorrect receipt. -#}
 {% extends 'base.html' %}{% block content %}
 <a class="back-link" href="{{url_for('imports.review',ident=draft.id)}}">← Original import</a><span class="eyebrow">CORRECT AN INCORRECT RECEIPT</span><h1>Reverse import #{{draft.id}}</h1><p class="muted">This subtracts the original received quantities from their original locations. The original receipt and a compensating audit entry are retained.</p>
 <section class="panel"><div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Location</th><th>Original receipt</th><th>Current stock</th><th>After reversal</th></tr></thead><tbody>{% for row in projections %}<tr><td>{{row.product.name}}<small>{{row.product.sku}}</small></td><td>{{row.location.code}}</td><td>{{row.received}} {{row.product.unit}}</td><td>{{row.before}}</td><td>{{row.after}}</td></tr>{% endfor %}</tbody></table></div></section>
