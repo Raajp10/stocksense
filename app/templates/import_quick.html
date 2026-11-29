@@ -1,3 +1,4 @@
+{# import_quick.html: Simple bill flow: check items, then add stock. -#}
 {% extends 'base.html' %}{% block content %}
 <a class="back-link" href="{{url_for('imports.index')}}">← Bills & deliveries</a>
 <div class="page-heading"><div><span class="eyebrow">SCAN. CHECK. ADD.</span><h1>{{'Receipt reversed' if data.get('reversal') else 'Items added' if draft.status=='received' else 'Order saved' if draft.status=='ordered' else 'Check your items'}}</h1><p class="muted">{{draft.source_name}}</p></div>{% if draft.source_key %}<a class="btn btn-outline-secondary" href="{{url_for('imports.source',ident=draft.id)}}" target="_blank" rel="noopener">View bill ↗</a>{% endif %}</div>

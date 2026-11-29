@@ -1,3 +1,4 @@
+"""Ask StockSense page (owner-only): /ask form that sends questions to services/ask.py."""
 from flask import Blueprint,render_template,request,session,current_app
 from flask_login import current_user
 from .routes import owner_required,fail
@@ -10,6 +11,7 @@ assistant=Blueprint('assistant',__name__)
 @assistant.route('/ask',methods=['GET','POST'])
 @owner_required
 def ask():
+    """Show the Ask page; on POST answer the question (or clear the conversation). Only the last query plan is kept in the session."""
     result=None;question=''
     identity=f'{current_user.store_id}:{current_user.id}'
     saved=session.get('ask_context',{})

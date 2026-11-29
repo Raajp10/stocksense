@@ -17,6 +17,7 @@ WRITE=re.compile(r'\b(delete|remove|update|change|set|insert|drop|truncate|appro
 
 
 def validate_plan(plan):
+    """Accept only known tools/periods and bounded values from a model (or the fallback); anything else is rejected."""
     if not isinstance(plan,dict) or set(plan)-{'tool','product','period','start','end','limit','horizon'}: raise ProviderError('Invalid query fields.')
     result={'tool':'help','product':'','period':'last_30_days','start':'','end':'','limit':5,'horizon':7,**plan}
     if result['tool'] not in TOOLS or result['period'] not in PERIODS: raise ProviderError('Unknown query.')
@@ -28,6 +29,7 @@ def validate_plan(plan):
 
 
 def ranking_direction(question):
+    """Detect 'top/best' vs 'bottom/slowest' wording so it overrides a model's guess."""
     # Explicit ranking direction outranks a model guess. Use word boundaries so
     # product names such as 'stockpot' do not become top-seller questions.
     if re.search(r'\b(bottom|slowest|slow|least|worst|lowest)\b',question,re.I): return 'slow_sellers'
@@ -66,6 +68,7 @@ def local_plan(question,context=None):
 
 
 def date_range(plan,today):
+    """Turn a period name ('last_month', 'custom'...) into start/end dates in the store calendar."""
     period=plan['period']
     if period=='today': return today,today
     if period=='yesterday': return today-timedelta(days=1),today-timedelta(days=1)
@@ -81,10 +84,16 @@ def date_range(plan,today):
     return start,end
 
 
+# Format cents as '$1,234.50'.
 def money(cents): return f'${cents/100:,.2f}'
 
 
 def answer(actor,question,context=None):
+    """Answer an owner's question. Steps:
+    1. block write/secret requests, 2. let the AI (or built-in rules) pick ONE read-only
+    tool, 3. validate it, 4. run the tool on THIS store's data, 5. return a table + notes.
+    The model never sees store data and never writes SQL.
+    """
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     question=question.strip()
@@ -93,6 +102,7 @@ def answer(actor,question,context=None):
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     fallback='';engine='Built-in interpreter'
+    # Requests to change data, read secrets or run SQL never reach a model.
     if WRITE.search(question):
         plan=validate_plan({'tool':'help'})
     else:

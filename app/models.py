@@ -1,4 +1,13 @@
-"""Store-scoped domain records. Quantities are units, money is integer cents."""
+"""Database tables (SQLAlchemy models).
+
+Store-scoped domain records. Quantities are whole units, money is integer cents.
+Every table except Store carries store_id, and composite foreign keys
+(store_id, id) make it impossible to link records from two different stores.
+
+Stock truth: StockBalance holds the current quantity per product+location and
+StockMovement is the append-only ledger. Both are always written together
+(see services/inventory.py), so `flask reconcile` can prove they agree.
+"""
 from datetime import datetime, timezone
 from uuid import uuid4
 from flask_login import UserMixin
@@ -7,14 +16,17 @@ from .extensions import db
 
 
 def now():
+    """Current UTC time without tzinfo (how all timestamps are stored)."""
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def token():
+    """Random 32-hex-character id used for stable product QR codes."""
     return uuid4().hex
 
 
 class Store(db.Model):
+    """One business (café/shop). `revision` is bumped to lock the store during writes; `timezone` defines business days."""
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     timezone = db.Column(db.String(60), nullable=False, default="America/Chicago")
@@ -22,11 +34,13 @@ class Store(db.Model):
 
 
 class Scoped:
+    """Mixin: adds the primary key and the owning store_id to every store-scoped table."""
     id = db.Column(db.Integer, primary_key=True)
     store_id = db.Column(db.Integer, db.ForeignKey("store.id"), nullable=False, index=True)
 
 
 class User(UserMixin, Scoped, db.Model):
+    """A sign-in account. role is 'owner' (full control) or 'staff' (record sales/deliveries/counts only)."""
     email = db.Column(db.String(150), nullable=False, unique=True)
     name = db.Column(db.String(100), nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
@@ -36,10 +50,12 @@ class User(UserMixin, Scoped, db.Model):
 
     @property
     def is_active(self):
+        """Flask-Login hook: disabled accounts cannot sign in."""
         return self.active
 
 
 class Supplier(Scoped, db.Model):
+    """A vendor. lead_time_days + safety_days = days of stock the reorder formula must cover."""
     name = db.Column(db.String(100), nullable=False)
     contact = db.Column(db.String(250), nullable=False, default="")
     email = db.Column(db.String(150), nullable=False, default="", server_default="")
@@ -52,6 +68,7 @@ class Supplier(Scoped, db.Model):
 
 
 class Product(Scoped, db.Model):
+    """A catalog item: SKU, prices in cents, reorder threshold, photo key and a permanent QR token."""
     supplier_id = db.Column(db.Integer, nullable=False)
     sku = db.Column(db.String(60), nullable=False)
     name = db.Column(db.String(120), nullable=False)
@@ -74,10 +91,12 @@ class Product(Scoped, db.Model):
 
     @property
     def qr_payload(self):
+        """Text encoded in the printed QR label, e.g. 'stocksense:v1:product:<token>'."""
         return f"stocksense:v1:product:{self.qr_token}"
 
 
 class Location(Scoped, db.Model):
+    """A physical place stock lives: shelf, backroom or general (with optional area/aisle/shelf/bin)."""
     code = db.Column(db.String(40), nullable=False)
     name = db.Column(db.String(100), nullable=False)
     area = db.Column(db.String(60), nullable=False, default="")
@@ -91,6 +110,7 @@ class Location(Scoped, db.Model):
 
 
 class StockBalance(Scoped, db.Model):
+    """Current quantity of one product at one location. Never negative; `version` increases on every change."""
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)
     quantity = db.Column(db.Integer, nullable=False, default=0)
@@ -115,6 +135,7 @@ class Operation(Scoped, db.Model):
 
 
 class Sale(Scoped, db.Model):
+    """A recorded sale, with the selling price copied at sale time so history never changes."""
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
@@ -132,6 +153,7 @@ class Sale(Scoped, db.Model):
 
 
 class StockTransfer(Scoped, db.Model):
+    """Units moved between two locations (total stock unchanged)."""
     product_id = db.Column(db.Integer, nullable=False)
     source_id = db.Column(db.Integer, nullable=False)
     destination_id = db.Column(db.Integer, nullable=False)
@@ -147,6 +169,7 @@ class StockTransfer(Scoped, db.Model):
 
 
 class StockMovement(Scoped, db.Model):
+    """Ledger row: one +/- change to one balance, who did it, why, and which Operation caused it."""
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)
     delta = db.Column(db.Integer, nullable=False)
@@ -165,6 +188,7 @@ class StockMovement(Scoped, db.Model):
 
 
 class ShelfRule(Scoped, db.Model):
+    """Owner rule: keep `target` units on a shelf, refilled from a backroom source."""
     product_id = db.Column(db.Integer, nullable=False)
     shelf_id = db.Column(db.Integer, nullable=False)
     source_id = db.Column(db.Integer, nullable=False)
@@ -178,6 +202,7 @@ class ShelfRule(Scoped, db.Model):
 
 
 class PurchaseOrder(Scoped, db.Model):
+    """Supplier order. Lifecycle: draft -> approved -> received (or cancelled)."""
     supplier_id = db.Column(db.Integer, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="draft")
     created_by = db.Column(db.Integer, nullable=False)
@@ -198,6 +223,7 @@ class PurchaseOrder(Scoped, db.Model):
 
 
 class PurchaseOrderItem(Scoped, db.Model):
+    """One product line on a purchase order: quantity, unit cost and delivery location."""
     order_id = db.Column(db.Integer, nullable=False)
     product_id = db.Column(db.Integer, nullable=False)
     destination_id = db.Column(db.Integer, nullable=False)
@@ -212,6 +238,7 @@ class PurchaseOrderItem(Scoped, db.Model):
 
 
 class StockCountRequest(Scoped, db.Model):
+    """A single physical count waiting for owner approval; rejected if stock changed since it was counted."""
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)
     counted_quantity = db.Column(db.Integer, nullable=False)
@@ -231,6 +258,7 @@ class StockCountRequest(Scoped, db.Model):
 
 
 class DocumentImport(Scoped, db.Model):
+    """An uploaded bill/receipt/email: extracted text, editable review data (JSON) and its final status."""
     source_name = db.Column(db.String(200), nullable=False)
     source_hash = db.Column(db.String(64), nullable=False)
     source_text = db.Column(db.Text, nullable=False)
@@ -254,6 +282,7 @@ class DocumentImport(Scoped, db.Model):
 
 
 class CountSession(Scoped, db.Model):
+    """A multi-product, multi-location stock review sheet (stocktake) with an audit event log."""
     title = db.Column(db.String(120), nullable=False)
     reason = db.Column(db.String(250), nullable=False)
     status = db.Column(db.String(20), nullable=False, default="counting")
@@ -278,12 +307,14 @@ class CountSession(Scoped, db.Model):
 
     @property
     def display_status(self):
+        """Status label for the UI; shows 'Cancelled' for a sheet cancelled before submission."""
         if self.status=='rejected' and self.events and self.events[-1].get('action')=='Cancelled before submission':
             return 'Cancelled'
         return self.status.title()
 
 
 class CountSessionLine(Scoped, db.Model):
+    """One row of a stock review: product+location, expected quantity and the counted quantity."""
     session_id = db.Column(db.Integer, nullable=False)
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)

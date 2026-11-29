@@ -1,3 +1,9 @@
+"""Bill / receipt / supplier-email import workflow.
+
+upload -> extracted text -> DocumentImport draft -> user reviews/corrects lines
+-> receive stock (via inventory.execute 'document_receipt') or create a purchase
+order. A wrong receipt can be reversed with compensating movements.
+"""
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
@@ -13,6 +19,7 @@ from .document_checks import inspect_document
 
 
 def money_cents(value, field='Unit cost'):
+    """Parse a decimal money string into cents with a friendly error naming `field`."""
     try:
         number=Decimal(str(value).strip())
         if not number.is_finite() or number<0 or number>10_000_000 or number!=number.quantize(Decimal('.01')):
@@ -23,6 +30,7 @@ def money_cents(value, field='Unit cost'):
 
 
 def bounded(value, limit, label, required=True):
+    """Trim text and enforce a maximum length (and non-empty when required)."""
     value=str(value or '').strip()
     if len(value)>limit or (required and not value):
         raise DomainError(f'{label}: enter {"1" if required else "0"}–{limit} characters.')
@@ -30,6 +38,7 @@ def bounded(value, limit, label, required=True):
 
 
 def match_suggestions(store_id, data):
+    """Suggest an existing supplier and products for each extracted line (by name/SKU match)."""
     products=db.session.scalars(select(Product).where(Product.store_id==store_id,Product.archived.is_(False))).all()
     suppliers=db.session.scalars(select(Supplier).where(Supplier.store_id==store_id,Supplier.archived.is_(False))).all()
     data['supplier_id']=''
@@ -54,6 +63,7 @@ def match_suggestions(store_id, data):
 
 
 def create_import(actor, text, source_name, source_key=None):
+    """Create a draft import from extracted text; rejects an exact duplicate document already imported."""
     try:
         actor=lock_store(actor)
         if not text.strip() or len(text)>100_000:
@@ -74,6 +84,7 @@ def create_import(actor, text, source_name, source_key=None):
 
 
 def save_review(actor, ident, form):
+    """Save the user's corrections to supplier details and item lines; bumps `version` so stale confirmations fail."""
     try:
         actor=lock_store(actor)
         draft=scoped(DocumentImport,ident,actor.store_id)
@@ -104,6 +115,7 @@ def save_review(actor, ident, form):
         lines=[]
         for key in keys:
             if not re.fullmatch(r'\d{1,5}',key): raise DomainError('Invalid product row.')
+            # Read one field of the current line from the submitted form.
             def get(field): return form.get(f'line_{key}_{field}','').strip()
             location=whole(get('location_id'),1)
             scoped(Location,location,actor.store_id,True)
@@ -139,6 +151,7 @@ def save_review(actor, ident, form):
 
 
 def prepare_records(actor,draft):
+    """Final validation before receiving: totals balance, then create/reuse supplier and products. Returns (supplier, lines)."""
     if actor.role!='owner' and draft.created_by!=actor.id: raise DomainError('This document belongs to another team member.')
     if actor.role!='owner' and draft.data.get('update_supplier'): raise DomainError('Only an owner can update supplier contacts.')
     data=draft.data;metadata=data['metadata']
@@ -185,6 +198,7 @@ def prepare_records(actor,draft):
 
 
 def receive_document(actor,op,payload):
+    """Add every reviewed line to stock in one transaction (called from inventory.execute)."""
     from .inventory import move,quantity
     draft=scoped(DocumentImport,whole(payload['draft_id'],1),actor.store_id)
     if whole(payload['version'])!=draft.version: raise DomainError('Review changed; reload the confirmation.')
@@ -201,6 +215,7 @@ def receive_document(actor,op,payload):
 
 
 def create_document_order(actor,ident,version):
+    """Owner option: turn the reviewed bill into a draft purchase order instead of receiving stock now."""
     try:
         actor=lock_store(actor,True)
         draft=scoped(DocumentImport,ident,actor.store_id)
@@ -246,6 +261,7 @@ def reverse_receipt(actor,op,payload):
 
 
 def receipt_movements(actor,draft):
+    """Find the ledger movements created by the original receipt of this document."""
     from ..models import Operation,StockMovement
     operations=db.session.scalars(select(Operation).where(Operation.store_id==actor.store_id,Operation.kind=='document_receipt')).all()
     original=[o for o in operations if o.result.get('draft_id')==draft.id]
