@@ -222,6 +222,8 @@ Sell, Receive and Transfer modes all lead to the same service-backed inventory f
 
 For a purchase order, camera recognition only checks that the product belongs to an order line and returns to complete-order review. It cannot create a parallel standalone receipt. The user confirms all order quantities and destinations together. This keeps identification separate from the actual inventory transaction.
 
+Products may also carry the manufacturer barcode printed on the package. Numeric EAN-8, UPC-A, EAN-13 and GTIN-14 values must pass their check digit, and a unique index prevents two products from sharing one code. The camera reader tries QR first and then package barcodes, using the browser's BarcodeDetector where available and the bundled ZXing decoder otherwise; USB barcode scanners work as keyboard input.
+
 ---PAGE---
 # Chapter 4: Implementation
 ## 4.4 Location balances and shelf replenishment
@@ -238,6 +240,8 @@ The demo begins at three shelf units and five backroom units. After a two-unit s
 
 This design turns location tracking into a useful operational action while preserving the purchasing authority of the store-level rule. A remaining shelf gap is not automatically converted into an order. Owners configure targets; both staff and owners can perform authorized transfers through the same transaction service.
 
+Waste is a separate stock action. Expired, damaged or spoiled units are recorded with a mandatory reason category, leave the selected location through the same guarded ledger path as a sale, and store their write-off value at cost. Because waste is not a sale, it is excluded from the reorder demand average; the dashboard reports wasted units and cost for the selected dates, directly addressing the proposal's over-ordering and waste problem.
+
 ---PAGE---
 # Chapter 4: Implementation
 ## 4.5 Purchase orders and lifecycle controls
@@ -251,6 +255,8 @@ Approval does not increase inventory. It only records incoming units for recomme
 Received or cancelled orders cannot be received. An identical operation retry returns its stored result without adding stock again. Tests inject a failure in a later line and verify that neither earlier additions nor status changes commit. Order CSV uses recorded cost snapshots, destination codes and line totals. Staff cannot access cost-based exports or approve/cancel an order by sending direct requests.
 
 Partial receipt is intentionally excluded. The interface must not imply support for accepting some lines or changing received quantities. A delivery entered separately with an unrelated new token cannot always be recognized as the same physical event; references and clear order-specific receiving flows reduce that operational risk without overstating automatic duplicate detection.
+
+As promised in the proposal, an order can be downloaded as a printable PDF (ReportLab) or sent with a pre-written email that opens in the owner's own mail application through a mailto link, so StockSense needs no mail server or stored mail password. A dashboard Needs-attention panel lists out-of-stock, low and at-risk items with days of sales remaining and the suggested order, and a sidebar badge shows the low-stock count on every page.
 
 ---PAGE---
 # Chapter 4: Implementation
@@ -310,7 +316,7 @@ The fixture creates an empty schema through Alembic, two stores, owner/staff acc
 
 The browser fixture runs a local threaded HTTP server and a real browser. It covers sale, transfer, draft/approval/receipt, catalog setup, photo upload, staff settings, mobile overflow and camera-denial fallback. A generated video stream contains an actual product QR image, allowing the real decoder to locate and parse it. This verifies software decoding behavior while explicitly excluding physical camera optics.
 
-The current release passed 191 automated tests: 174 service/configuration/HTTP/OCR/Gemini/Excel cases on both SQLite and PostgreSQL, plus 17 Playwright browser workflows including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
+The current release passed 213 automated tests: 194 service/configuration/HTTP/OCR/Gemini/Excel/waste/barcode cases on both SQLite and PostgreSQL, plus 19 Playwright browser workflows, including a synthetic camera stream showing a drawn EAN-13 barcode. A crawl of every reachable page as owner and staff (208 page visits) found no server, script, image or layout errors including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
 
 ---PAGE---
 # Chapter 5: Testing and Results

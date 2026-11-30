@@ -24,8 +24,26 @@ async function frame(){
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
   const result=window.jsQR(pixels.data,pixels.width,pixels.height,{inversionAttempts:'dontInvert'});
   if(result){accept(result.data);return;}
+  // No QR code: every 4th frame, look for a package barcode (EAN-13, UPC-A, EAN-8, Code 128...).
+  if(++tick%4===0){const code=await readBarcode();if(code){accept(code);return;}}
  }
  if(running)requestAnimationFrame(frame);
+}
+// Browser's built-in BarcodeDetector when available (Chrome on Mac/Android), else the bundled ZXing reader.
+let tick=0,detector=null,zxing=null;
+const FORMATS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
+async function readBarcode(){
+ try{
+  if('BarcodeDetector' in window){
+   if(!detector){const supported=await window.BarcodeDetector.getSupportedFormats();detector=new window.BarcodeDetector({formats:FORMATS.filter(f=>supported.includes(f))});}
+   const found=await detector.detect(canvas);if(found.length)return found[0].rawValue;
+  }else if(window.ZXing){
+   if(!zxing){zxing=new ZXing.MultiFormatReader();const hints=new Map();hints.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128,ZXing.BarcodeFormat.CODE_39,ZXing.BarcodeFormat.ITF]);hints.set(ZXing.DecodeHintType.TRY_HARDER,true);zxing.setHints(hints);}
+   const bitmap=new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(canvas)));
+   return zxing.decodeWithState(bitmap).getText();
+  }
+ }catch(error){/* nothing found in this frame */}
+ return null;
 }
 // Start camera: request permission, play the stream, begin scanning. `generation` cancels stale starts.
 start.addEventListener('click',async()=>{
@@ -37,7 +55,7 @@ start.addEventListener('click',async()=>{
   stream=capture;video.srcObject=stream;await video.play();
   if(current!==generation){stop();return;}
   running=true;placeholder.hidden=true;start.hidden=true;stopButton.hidden=false;
-  status.textContent='Point at a StockSense QR label. Scanning pauses after the first code.';frame();
+  status.textContent='Point at a StockSense QR label or the product barcode. Scanning pauses after the first code.';frame();
  }catch(error){stop();status.textContent=error.name==='NotAllowedError'?'Camera permission was denied. Enter the SKU or code manually.':error.message;}
  finally{pending=false;start.disabled=false;}
 });
