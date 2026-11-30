@@ -97,7 +97,7 @@ def test_auto_mode_keeps_best_items_and_borrows_missing_total(monkeypatch):
     assert data['extraction']['total_from_second_model']
 
 
-@pytest.mark.parametrize('name,noise', [('AX', True), ('T0+01', True), ('Totai', True), ('Tax 6%', True),
+@pytest.mark.parametrize('name,noise', [('AX', True), ('T0+01', True), ('TOo+01', True), ('T0+0a1l', True), ('Totai', True), ('Tax 6%', True),
                                         ('Tote', False), ('7UP', False), ('Tea', False), ('Oat milk', False)])
 def test_misread_total_or_tax_lines_do_not_become_products(name, noise):
     from app.services.document_reader import summary_label
