@@ -34,3 +34,4 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] HOW_TO_RUN folder: step-by-step guide, code map, macOS/Windows start scripts, fresh dated demo database script.
 - [x] README now has explicit Problem, Technologies and Prerequisites sections.
 - [x] 142 tests pass (126 SQLite, 126 PostgreSQL, 16 browser); fresh-install check passed; report rebuilt (25 pages) with current evidence and AI disclosure.
+- [x] Bill OCR upgrade: benchmarked 6 engine setups; PP-OCRv6 small + PP-OCRv4 fallback (BILL_OCR_ENGINE); parser fixes; 166 tests pass. See docs/bill-ocr-benchmark.md.

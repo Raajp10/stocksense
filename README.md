@@ -10,7 +10,7 @@ Small cafés, restaurants and shops track stock in notebooks or spreadsheets. Th
 
 ## Technologies used
 
-Python 3.12 · Flask + Jinja2 · SQLAlchemy + Alembic (Flask-Migrate) · SQLite (local) / PostgreSQL · Flask-Login + Werkzeug password hashing · Flask-WTF CSRF · Bootstrap 5 · Chart.js · jsQR (camera QR) · RapidOCR ONNX (local bill OCR) · pdfplumber/pypdf · Pillow · optional Ollama or Gemini (Ask StockSense) · pytest · Playwright · GitHub Actions · uv.
+Python 3.12 · Flask + Jinja2 · SQLAlchemy + Alembic (Flask-Migrate) · SQLite (local) / PostgreSQL · Flask-Login + Werkzeug password hashing · Flask-WTF CSRF · Bootstrap 5 · Chart.js · jsQR (camera QR) · RapidOCR + PaddleOCR PP-OCRv6/v4 ONNX (local bill OCR) · pdfplumber/pypdf · Pillow · optional Ollama or Gemini (Ask StockSense) · pytest · Playwright · GitHub Actions · uv.
 
 ## Prerequisites
 
@@ -75,7 +75,7 @@ Without uv, create a Python 3.12 virtual environment and `pip install -r require
 
 ## Import a receipt or supplier email
 
-Open **Receive & import**. Prefer an original text PDF or CSV when available; for a paper slip upload a clear JPEG/PNG/WebP or use the phone photo picker. Photos and scanned PDFs use bundled RapidOCR PP-OCRv4 ONNX models on the CPU (about 15.4 MiB of model weights). Install the locked Python dependencies with `uv sync`; no separate OCR executable, cloud account or GPU is required. Spatial row/column reconstruction preserves invoice tables. Review all suggestions; mismatched line totals or document totals block finalization. Files stay local in the configured private upload directory.
+Open **Receive & import**. Prefer an original text PDF or CSV when available; for a paper slip upload a clear JPEG/PNG/WebP or use the phone photo picker. Photos and scanned PDFs are read offline on the CPU by bundled PaddleOCR models: **PP-OCRv6 small** first, then **PP-OCRv4** as a second opinion only when the bill's numbers don't add up (about 47 MB of models in total; set `BILL_OCR_ENGINE` in `.env` to `auto`, `ppocrv6` or `ppocrv4`). In a benchmark of 63 varied bills (invoices, thermal receipts, handwritten memos; clean, photographed and low-res) plus 40 real receipts, this reads 99.1% of line items exactly, up from 71.8% before. See [bill OCR benchmark](docs/bill-ocr-benchmark.md). Install the locked Python dependencies with `uv sync`; no separate OCR executable, cloud account or GPU is required. Spatial row/column reconstruction preserves invoice tables. Review all suggestions; mismatched line totals or document totals block finalization. Files stay local in the configured private upload directory.
 
 The default **Receive & import** flow is now **upload → check items → add stock** for owners and workers. Correct product names, quantities and unit costs, confirm the delivery location once, then add the whole list. Supplier details stay saved from the bill; SKUs are generated for new products. No company/contact setup or selling-price entry is required to receive. Owners can open **More options** for the full review and purchase-order workflow. New products start without a selling price, display **Set selling price** to the owner, and cannot record sales until priced. Workers can access their own bill records; owners can review all store records.
 

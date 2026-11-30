@@ -19,7 +19,7 @@ This report describes the implemented application and the verification evidence 
 
 The required release uses Python 3.12, Flask, Jinja2, SQLAlchemy, SQLite/PostgreSQL, Bootstrap, Chart.js, pytest and Playwright. It includes QR-based product lookup, location balances, shelf refill suggestions and explainable supplier reorder recommendations.
 
-Implementation and report drafting received significant assistance from OpenAI Codex; Claude (Anthropic) assisted with the final code-comment pass, run guide and report update. The student is responsible for reviewing, understanding and defending the delivered work. Details are recorded in docs/ai-usage.md.
+Implementation and report drafting received significant assistance from OpenAI Codex; Claude (Anthropic) assisted with the final code-comment pass, run guide, bill OCR benchmark and upgrade, and report update. The student is responsible for reviewing, understanding and defending the delivered work. Details are recorded in docs/ai-usage.md.
 
 ---PAGE---
 # Contents and reading guide
@@ -274,7 +274,7 @@ Ask StockSense interprets owner questions through Ollama or optional Gemini [10]
 
 Figure 7. Actual Receive & import screen. A photo/PDF/CSV upload, saved email or pasted text enters the same review pipeline. A sample supplier email provides a read-only starting draft for demonstration.
 
-Original text PDFs and CSV tables are the preferred input when available. Paper photos and scanned PDF pages use bundled RapidOCR PP-OCRv4 ONNX models on the CPU, with spatial field/table reconstruction; PDFium renders bounded pages under a process-local mutex [9]. Limits are ten megabytes, five PDF pages and one hundred item rows. Unsupported or unreadable inputs produce a validation message. No cloud OCR account or mailbox connection is required.
+Original text PDFs and CSV tables are the preferred input when available. Paper photos and scanned PDF pages use bundled RapidOCR models on the CPU: PP-OCRv6 small first, with PP-OCRv4 as a second reading only when the bill's arithmetic does not balance, followed by spatial field/table reconstruction. A benchmark of six engine configurations on 63 varied synthetic bills and 40 real SROIE receipts selected this pairing; together with parser fixes for two-line receipt items and receipt total labels, line items read exactly rose from 71.8% to 99.1% (docs/bill-ocr-benchmark.md); PDFium renders bounded pages under a process-local mutex [9]. Limits are ten megabytes, five PDF pages and one hundred item rows. Unsupported or unreadable inputs produce a validation message. No cloud OCR account or mailbox connection is required.
 
 The default flow is upload, check items and add stock for owners and workers. Supplier details are saved automatically. Users correct names, quantities and unit costs, with one visible receiving location for the list. New SKUs are generated; extra matching/category fields stay optional. Owners can open the full review to edit supplier contacts, totals or pricing. Unpriced new products can receive stock but cannot record sales until priced. Recognition still requires comparison with the source.
 
@@ -308,7 +308,7 @@ The fixture creates an empty schema through Alembic, two stores, owner/staff acc
 
 The browser fixture runs a local threaded HTTP server and a real browser. It covers sale, transfer, draft/approval/receipt, catalog setup, photo upload, staff settings, mobile overflow and camera-denial fallback. A generated video stream contains an actual product QR image, allowing the real decoder to locate and parse it. This verifies software decoding behavior while explicitly excluding physical camera optics.
 
-The current release passed 142 automated tests: 126 service/configuration/HTTP cases on both SQLite and PostgreSQL, plus 16 Playwright browser workflows including Ask StockSense and the quick bill flow. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
+The current release passed 166 automated tests: 150 service/configuration/HTTP/OCR cases on both SQLite and PostgreSQL, plus 16 Playwright browser workflows including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
 
 ---PAGE---
 # Chapter 5: Testing and Results
@@ -389,3 +389,5 @@ The current handoff is the local prototype MVP requested by Raaj in response to 
 Third-party asset licenses are retained under app/static/vendor and listed in THIRD_PARTY_NOTICES.md. Original geometric product fixtures are generated by app/cli.py. Significant AI assistance is disclosed in docs/ai-usage.md. Screenshots were captured from the local running application and are not design mockups.
 
 [10] Ollama, “Structured Outputs,” https://docs.ollama.com/capabilities/structured-outputs . Google, “Function calling with the Gemini API,” https://aistudio.google.com/docs/function-calling . Accessed Nov. 23, 2026.
+
+[11] Z. Huang et al., “ICDAR2019 Competition on Scanned Receipt OCR and Information Extraction (SROIE),” Proc. ICDAR 2019, pp. 1516–1520; data accessed via https://github.com/zzzDavid/ICDAR-2019-SROIE . PaddleOCR PP-OCRv6 models via RapidOCR 3.10, https://github.com/RapidAI/RapidOCR . Accessed Nov. 29, 2026.

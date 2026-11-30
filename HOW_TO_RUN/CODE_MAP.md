@@ -27,6 +27,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `migrations/` | Alembic database migrations (`flask db upgrade` creates or updates the tables) |
 | `tests/` | pytest unit/service/HTTP tests; `tests/e2e/` holds the Playwright browser tests |
 | `scripts/` | Launcher, report builder, screenshot capture, fresh-install check |
+| `benchmarks/bill_ocr/` | Bill OCR model benchmark: synthetic bill generator, scoring harness, results |
 | `docs/` | Report PDF and its source, architecture, requirements, test evidence, demo script, AI disclosure |
 | `HOW_TO_RUN/` | This guide and the start scripts |
 | `pyproject.toml`, `uv.lock` | Dependencies, locked to exact versions |
@@ -65,7 +66,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `media.py` | Safe photo upload (type, size and pixel limits; resize; JPEG) |
 | `stocktakes.py` | Count sheets: create, count (blind), submit, approve all at once, recount, reject, cancel |
 | `document_reader.py` | Bytes (PDF, image, CSV, email, HTML, text) → text → supplier details + item lines |
-| `local_ocr.py` | Local OCR (RapidOCR ONNX on the CPU) that rebuilds invoice tables from text positions |
+| `local_ocr.py` | Local OCR: PP-OCRv6 small (main) and PP-OCRv4 (fallback) via RapidOCR ONNX on the CPU; rebuilds invoice tables from text positions |
 | `document_checks.py` | Exact money checks: qty × cost = line total; items + tax + shipping − discount = total |
 | `documents.py` | Import drafts, review saving, supplier/product matching, receive stock, create an order, reverse a receipt |
 | `quick_receive.py` | The simple upload → check items → add stock form, shared by owners and workers |
@@ -93,6 +94,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |
 | `test_invoice_ml.py` | OCR on a real invoice image (resized/tilted), PDF and email parsing |
 | `test_quick_receive.py` | Simple bill receive flow |
+| `test_bill_models.py` | Both OCR models, auto fallback and total borrowing, two-line items, receipt total labels, misread Total/Tax lines |
 | `test_ask.py` | Ask StockSense validation, fallback, scoping, no writes |
 | `test_config.py` | Production secret rule, secure cookies and security headers |
 | `e2e/test_workflows.py` | Real browser: sale, transfer, orders, scanner (synthetic camera), imports, reviews, Ask, mobile |
