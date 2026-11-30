@@ -18,7 +18,8 @@ OCR_LOCK = threading.Lock()
 LABELS = {
     'supplier':'Supplier','vendor':'Supplier','sold by':'Supplier','from':'Supplier',
     'invoice':'Invoice','invoice no':'Invoice','invoice number':'Invoice','invoice #':'Invoice',
-    'receipt':'Invoice','receipt no':'Invoice','order':'Invoice','order number':'Invoice',
+    'receipt':'Invoice','receipt no':'Invoice','receipt #':'Invoice','order':'Invoice','order number':'Invoice',
+    'bill no':'Invoice','bill number':'Invoice','bill #':'Invoice',
     'purchase order':'Invoice','date':'Date','invoice date':'Date','order date':'Date',
     'email':'Email','phone':'Phone','tel':'Phone','address':'Address',
     'subtotal':'Subtotal','sub total':'Subtotal','tax':'Tax','sales tax':'Tax','vat':'Tax',
@@ -130,6 +131,11 @@ def reconstruct(cells):
         if 'name' in keys and 'quantity' in keys:
             header_index=index;columns=recognized;break
     if header_index is not None:
+        # Keep unlabeled heading text above the table (shop name, address, email); it was
+        # dropped before, so a bill whose name sits above its item table lost the supplier.
+        for row in rows[:header_index][:8]:
+            if not any(label(c) for c in row):
+                output.append('\t'.join(c.text for c in row))
         # Labels define column positions; each data cell is assigned geometrically.
         output.append('\t'.join({'name':'Description','quantity':'Qty','cost':'Unit cost','total':'Line total'}.get(key,key.upper()) for _,key in columns))
         previous=None;previous_y=None

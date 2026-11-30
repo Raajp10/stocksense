@@ -1,0 +1,27 @@
+{
+ "supplier": "Shree Ganesh Traders",
+ "reference": "457",
+ "total": "140.70",
+ "items": [
+  {
+   "name": "Basmati rice 5kg",
+   "quantity": 4,
+   "cost": "11.50"
+  },
+  {
+   "name": "Toor dal 2kg",
+   "quantity": 6,
+   "cost": "7.25"
+  },
+  {
+   "name": "Sunflower oil 1L",
+   "quantity": 10,
+   "cost": "3.80"
+  },
+  {
+   "name": "Sugar 1kg",
+   "quantity": 12,
+   "cost": "1.10"
+  }
+ ]
+}

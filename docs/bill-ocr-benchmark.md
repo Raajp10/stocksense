@@ -29,7 +29,7 @@
 | OnnxTR / docTR (fast_base + crnn_vgg16) | 75.5% | 69.8% | 93.7% | 73.0% | 65.1% | 60.0% | 1.51 | 2019 MB | ~85 MB |
 | PP-OCRv4 only | 93.5% | 81.0% | 98.4% | 79.4% | 39.9% | 62.5% | 1.24 | 808 MB | 16 MB |
 | PP-OCRv6 small only | 99.5% | 81.0% | 90.5% | 81.0% | 63.1% | 60.0% | 1.37 | 810 MB | 31 MB |
-| **Auto: v6 + v4 fallback (new default)** | **99.1%** | **92.1%** | **98.4%** | **88.9%** | 58.4% | **62.5%** | 1.91 | 879 MB | 47 MB |
+| **Auto: v6 + v4 fallback (new default)** | **99.1%** | **92.1%** | **98.4%** | **88.9%** | 61.4% | **62.5%** | 1.91 | 879 MB | 47 MB |
 
 Line items read exactly, by bill type and condition:
 

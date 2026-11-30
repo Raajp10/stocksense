@@ -240,7 +240,7 @@ def parse_text(text):
     metadata['currency']='USD'
     for key,pattern in {
         'supplier_name':r'^(?:supplier|vendor|sold by|from)[ \t]*:[ \t]*([^\n]+)',
-        'reference':r'(?:invoice|receipt|purchase order|order)\s*(?:number|no\.?|#|ref(?:erence)?)?[ \t]*[:#-][ \t]*([\w./-]+)',
+        'reference':r'(?:invoice|receipt|purchase order|order|bill)\s*(?:number|no\.?|#|ref(?:erence)?)?[ \t]*[:#-][ \t]*([\w./-]+)',
         'phone':r'(?:phone|tel(?:ephone)?)\s*[:.]?\s*([+()\d][+()\d .-]{6,40})',
         'address':r'^address\s*:\s*([^\n]+)',
         'document_date':r'(?:invoice date|order date|date)\s*:\s*([^\n]+)',

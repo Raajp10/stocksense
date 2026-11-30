@@ -1,0 +1,25 @@
+{
+ "supplier": "Lakeshore Packaging Co.",
+ "reference": "LP-20931",
+ "total": "122.40",
+ "items": [
+  {
+   "sku": "CUP-12",
+   "name": "Compostable Cup 12oz (case 50)",
+   "quantity": 6,
+   "cost": "9.75"
+  },
+  {
+   "sku": "LID-12",
+   "name": "Sip Lid 12oz (case 50)",
+   "quantity": 6,
+   "cost": "4.20"
+  },
+  {
+   "sku": "SYR-VAN",
+   "name": "Vanilla Syrup 750ml",
+   "quantity": 3,
+   "cost": "8.90"
+  }
+ ]
+}
