@@ -19,6 +19,7 @@ dependencies = [
  "pypdfium2>=4.30,<6",
  "rapidocr-onnxruntime>=1.4.4,<2",
  "onnxruntime>=1.17,<1.24",
+ "rapidocr==3.10.0",
 ]
 [dependency-groups]
 dev = ["pytest>=8,<10", "pytest-playwright>=0.7,<0.8", "reportlab>=4,<5", "pypdf>=5,<7"]
@@ -26,3 +27,8 @@ dev = ["pytest>=8,<10", "pytest-playwright>=0.7,<0.8", "reportlab>=4,<5", "pypdf
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["e2e: browser tests", "postgres: PostgreSQL integration"]
+
+[tool.uv]
+# rapidocr (PP-OCRv6) asks for opencv-python-headless, but opencv-python (from
+# rapidocr-onnxruntime) provides the same cv2 module. Keep exactly one OpenCV.
+override-dependencies = ["opencv-python-headless; sys_platform == 'never'"]

@@ -57,7 +57,9 @@ def create_app(config=None):
         ASK_PROVIDER=os.getenv('ASK_PROVIDER','builtin'),
         ASK_OLLAMA_MODEL=os.getenv('ASK_OLLAMA_MODEL','llama3.2:latest'),
         ASK_GEMINI_MODEL=os.getenv('ASK_GEMINI_MODEL','gemini-3.5-flash-lite'),
-        GEMINI_API_KEY=os.getenv('GEMINI_API_KEY',''),ASK_TIMEOUT=30)
+        GEMINI_API_KEY=os.getenv('GEMINI_API_KEY',''),ASK_TIMEOUT=30,
+        BILL_OCR_ENGINE=os.getenv('BILL_OCR_ENGINE','auto'),
+        BILL_GEMINI=os.getenv('BILL_GEMINI','off'),BILL_GEMINI_MODEL=os.getenv('BILL_GEMINI_MODEL','gemini-3.5-flash-lite'))
     if config:
         app.config.update(config)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)

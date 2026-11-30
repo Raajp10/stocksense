@@ -1,4 +1,4 @@
-"""CPU-only PP-OCRv4 inference with spatial form/table reconstruction.
+"""CPU-only RapidOCR inference (PP-OCRv6 with PP-OCRv4 fallback) with spatial form/table reconstruction.
 
 RapidOCR's bundled ONNX weights keep inference offline. Document bytes are never
 sent to a model service. Geometry is retained until fields/columns are resolved.
@@ -165,15 +165,46 @@ def normalize_pdf_layout(text):
     return DocumentText(normalized,{'engine':'PDF text layout','table_detected':table})
 
 
-@lru_cache(maxsize=1)
-def engine():
-    """Create the RapidOCR (PP-OCRv4 ONNX, CPU) engine."""
+ENGINE_LABELS={'ppocrv6':'RapidOCR PP-OCRv6 small / ONNX CPU','ppocrv4':'RapidOCR PP-OCRv4 / ONNX CPU'}
+
+
+def engine_order():
+    """Which OCR models to try, from BILL_OCR_ENGINE: auto (v6, then v4 if the bill does not add up), ppocrv6 or ppocrv4."""
+    import os
+    try:
+        from flask import current_app
+        choice=current_app.config.get('BILL_OCR_ENGINE')
+    except RuntimeError:
+        choice=None
+    choice=(choice or os.getenv('BILL_OCR_ENGINE') or 'auto').strip().lower()
+    return {'ppocrv6':['ppocrv6'],'ppocrv4':['ppocrv4']}.get(choice,['ppocrv6','ppocrv4'])
+
+
+@lru_cache(maxsize=2)
+def engine(name='ppocrv4'):
+    """Create a bundled, offline RapidOCR engine. Both return [(4-point box, text, score)] per text region.
+
+    ppocrv6: rapidocr 3.x with PP-OCRv6 small det/rec (~31 MB) - best on handwriting and real receipts.
+    ppocrv4: rapidocr_onnxruntime with PP-OCRv4 (~16 MB) - the original engine, kept as fallback.
+    """
+    if name=='ppocrv6':
+        import logging
+        from rapidocr import RapidOCR as RapidOCRv6
+        logging.getLogger('RapidOCR').setLevel(logging.WARNING)
+        ocr=RapidOCRv6(params={'Global.log_level':'error','EngineConfig.onnxruntime.intra_op_num_threads':2,
+                               'EngineConfig.onnxruntime.inter_op_num_threads':1})
+        def run(pixels):
+            result=ocr(pixels)
+            if result.boxes is None: return [],None
+            return [(box.tolist(),text,float(score)) for box,text,score in zip(result.boxes,result.txts,result.scores)],None
+        return run
     from rapidocr_onnxruntime import RapidOCR
     return RapidOCR(intra_op_num_threads=2,inter_op_num_threads=1)
 
 
-def read_image(image):
-    """OCR a photo/scan of a bill locally and return reconstructed text (no cloud service)."""
+def read_image(image,name=None):
+    """OCR a photo/scan of a bill locally with model `name` and return reconstructed text (no cloud service)."""
+    name=name or engine_order()[0]
     if image.width*image.height>16_000_000:
         raise DomainError('Document image exceeds 16 megapixels.')
     image=ImageOps.exif_transpose(image).convert('RGB')
@@ -182,7 +213,7 @@ def read_image(image):
     started=time.perf_counter()
     try:
         with OCR_LOCK:
-            result,_=engine()(pixels)
+            result,_=engine(name)(pixels)
     except Exception as exc:
         raise DomainError('Local ML text recognition could not finish. Try a clearer photo or an original PDF/CSV.') from exc
     cells=[]
@@ -195,7 +226,7 @@ def read_image(image):
         xs=[p[0] for p in points];ys=[p[1] for p in points]
         cells.append(Cell(min(xs),min(ys),max(xs),max(ys),text,float(score)))
     text,table=reconstruct(cells)
-    return DocumentText(text,{'engine':'RapidOCR PP-OCRv4 / ONNX CPU','table_detected':table,
+    return DocumentText(text,{'engine':ENGINE_LABELS.get(name,name),'table_detected':table,
         'seconds':round(time.perf_counter()-started,3),'regions':len(cells),
         'low_confidence_regions':sum(c.score<.85 for c in cells),
         'minimum_confidence':round(min(c.score for c in cells),3),'deskew_degrees':round(math.degrees(angle),2)})

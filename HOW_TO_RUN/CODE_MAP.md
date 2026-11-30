@@ -26,8 +26,10 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `app/` | The Flask web application |
 | `migrations/` | Alembic database migrations (`flask db upgrade` creates or updates the tables) |
 | `tests/` | pytest unit/service/HTTP tests; `tests/e2e/` holds the Playwright browser tests |
-| `scripts/` | Launcher, report builder, screenshot capture, fresh-install check |
+| `scripts/` | Launcher, `check_gemini.py` (live free-Gemini check), report builder, screenshot capture, fresh-install check |
+| `benchmarks/bill_ocr/` | Bill OCR model benchmark: synthetic bill generator, scoring harness, results |
 | `docs/` | Report PDF and its source, architecture, requirements, test evidence, demo script, AI disclosure |
+| `DEMO/` | One-click class demo launchers, 5 sample bills and the click-by-click demo script |
 | `HOW_TO_RUN/` | This guide and the start scripts |
 | `pyproject.toml`, `uv.lock` | Dependencies, locked to exact versions |
 | `requirements.txt` | The same dependencies for plain `pip` |
@@ -65,11 +67,12 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `media.py` | Safe photo upload (type, size and pixel limits; resize; JPEG) |
 | `stocktakes.py` | Count sheets: create, count (blind), submit, approve all at once, recount, reject, cancel |
 | `document_reader.py` | Bytes (PDF, image, CSV, email, HTML, text) → text → supplier details + item lines |
-| `local_ocr.py` | Local OCR (RapidOCR ONNX on the CPU) that rebuilds invoice tables from text positions |
+| `local_ocr.py` | Local OCR: PP-OCRv6 small (main) and PP-OCRv4 (fallback) via RapidOCR ONNX on the CPU; rebuilds invoice tables from text positions |
 | `document_checks.py` | Exact money checks: qty × cost = line total; items + tax + shipping − discount = total |
 | `documents.py` | Import drafts, review saving, supplier/product matching, receive stock, create an order, reverse a receipt |
 | `quick_receive.py` | The simple upload → check items → add stock form, shared by owners and workers |
 | `ask.py` | Ask StockSense: picks one **read-only** tool, runs it on this store's data, builds the answer table |
+| `gemini_bill.py` | Optional free Google Gemini bill reader (`BILL_GEMINI`): returns structured fields that go through the same parser and checks |
 | `ask_provider.py` | Calls Ollama (local) or Gemini to choose the tool. The model never sees data and never writes SQL |
 
 ## Key safety ideas (useful for questions in the demo)
@@ -93,6 +96,8 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |
 | `test_invoice_ml.py` | OCR on a real invoice image (resized/tilted), PDF and email parsing |
 | `test_quick_receive.py` | Simple bill receive flow |
+| `test_bill_models.py` | Both OCR models, auto fallback and total borrowing, two-line items, receipt total labels, misread Total/Tax lines |
+| `test_gemini_bill.py` | Gemini bill reader: request shape, off by default, fallback only when local fails, quota/outage handling |
 | `test_ask.py` | Ask StockSense validation, fallback, scoping, no writes |
 | `test_config.py` | Production secret rule, secure cookies and security headers |
 | `e2e/test_workflows.py` | Real browser: sale, transfer, orders, scanner (synthetic camera), imports, reviews, Ask, mobile |
