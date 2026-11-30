@@ -1,5 +1,6 @@
-"""Dashboard figures: revenue, units, stock value, fastest/slowest sellers, daily sales chart and recent activity."""
+"""Dashboard figures: revenue, gross profit, cash tied up in slow stock, sales at risk, units, stock value, fastest/slowest sellers, daily sales chart and recent activity."""
 from datetime import datetime, timedelta
+from math import ceil
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, func
 from ..extensions import db
@@ -48,10 +49,45 @@ def report(store_id, start=None, end=None):
     # Needs attention: out of stock, at/below threshold, or projected to run out within its supplier cover.
     attention = sorted((r for r in recs if r["stock"] == 0 or r["low"] or r["risk"]),
                        key=lambda r: (r["days_remaining"] if r["days_remaining"] is not None else (0 if r["stock"] == 0 else 999), r["product"].name))
-    return dict(start=start, end=end, timezone=store.timezone, sales=sales, products=by_id,
+    money = money_insights(sales, by_id, recs)
+    return dict(money=money, start=start, end=end, timezone=store.timezone, sales=sales, products=by_id,
         waste=waste, waste_units=sum(w[1] for w in waste), waste_cost=sum(w[2] for w in waste), attention=attention,
         revenue=sum(s.quantity*s.price_cents for s in sales), units=sum(s.quantity for s in sales),
         stock_value=sum(quantity(store_id,p.id)*p.cost_cents for p in products),
         low_count=sum(r["low"] for r in recs), risk_count=sum(r["risk"] for r in recs),
         fastest=ranked[:5], slowest=sorted(active_ranked,key=lambda t:(t[1],t[0].name))[:5],
         chart={"labels":list(daily), "values":list(daily.values())}, activity=activity)
+
+
+def money_insights(sales, products, recs, cover_days=30):
+    """The owner's money questions: what did I make, where is cash stuck, what will I lose by running out.
+
+    - gross profit = sum of qty × (sale price − today's catalog cost) for the selected dates
+    - tied up: units beyond `cover_days` of expected sales (all of it if nothing sold in 14 days), at cost
+    - at risk: units short before a delivery ordered today could arrive (lead time), at selling price
+    """
+    revenue = sum(s.quantity * s.price_cents for s in sales)
+    cost = sum(s.quantity * products[s.product_id].cost_cents for s in sales)
+    profit = {}
+    for s in sales:
+        profit[s.product_id] = profit.get(s.product_id, 0) + s.quantity * (s.price_cents - products[s.product_id].cost_cents)
+    earners = sorted(((products[pid], cents) for pid, cents in profit.items()), key=lambda t: (-t[1], t[0].name))
+    tied, at_risk = [], []
+    for r in recs:
+        p = r["product"]
+        need = ceil(r["average"] * cover_days)
+        extra = r["stock"] - need
+        if extra > 0 and p.cost_cents:
+            tied.append(dict(product=p, units=extra, cents=extra * p.cost_cents, sold=r["sold"],
+                             why="No sales in 14 days" if not r["sold"] else f"≈ {r['stock'] / r['average']:.0f} days of sales on hand"))
+        lead = r["supplier"].lead_time_days
+        short = max(0, ceil(r["average"] * lead) - r["stock"] - r["incoming"])
+        if short and p.price_cents:
+            at_risk.append(dict(product=p, units=short, cents=short * p.price_cents, lead=lead,
+                                per_day=round(r["average"] * p.price_cents)))
+    tied.sort(key=lambda t: (-t["cents"], t["product"].name))
+    at_risk.sort(key=lambda t: (-t["cents"], t["product"].name))
+    return dict(revenue=revenue, cogs=cost, gross_profit=revenue - cost,
+                margin=round(100 * (revenue - cost) / revenue, 1) if revenue else None,
+                earners=earners[:5], tied=tied, tied_cents=sum(t["cents"] for t in tied),
+                at_risk=at_risk, at_risk_cents=sum(t["cents"] for t in at_risk))

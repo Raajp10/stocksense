@@ -39,6 +39,8 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 - **Supplier-ready orders:** download a purchase order as a PDF or open a pre-written email to the supplier.
 - **Design and motion:** readable type scale with a bundled display font (Bricolage Grotesque) for headings and figures, smooth page-to-page transitions, a dashboard load sequence (figures count up, the sales line draws in, attention items arrive in order) and feedback on actions. Everything respects the system's *reduce motion* setting.
 - **Package barcodes:** EAN-13/UPC-A/EAN-8/Code 128 on products (check digits validated), scanned by camera (BarcodeDetector or bundled ZXing) or by a USB scanner.
+- **Till sales import:** upload the item-sales export from Square, Toast, Clover or any till (CSV/Excel). Items are matched by SKU, barcode or name, stock comes off shelf-first, and the same report can't be recorded twice.
+- **Where the money is:** owner dashboard panel with gross profit and margin, cash tied up in slow stock, and sales at risk before the next delivery; profit per unit on each product page. See `docs/business-case.md` for the pricing and pilot plan.
 - Import products from Excel (.xlsx) or CSV: preview with per-row errors, then create/update all at once (prices, reorder levels, suppliers, opening stock). Template download included.
 - Whole-list receipt/email importing (photos, PDF, Excel, CSV, email): photos, text/scanned PDFs, CSV, `.eml`, HTML and pasted text; editable supplier/product matching; review before receiving.
 - Annual/cycle count sheets covering many products and locations, assignment, blind staff counts, saved progress, owner variance approval and recounts.
