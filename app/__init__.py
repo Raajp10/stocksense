@@ -89,6 +89,8 @@ def create_app(config=None):
     app.register_blueprint(assistant)
     from .catalog_import import catalog_import
     app.register_blueprint(catalog_import)
+    from .sales_import import sales_import
+    app.register_blueprint(sales_import)
     from .cli import register_commands
     register_commands(app)
 
@@ -130,7 +132,8 @@ def create_app(config=None):
     @app.template_filter("money")
     def money(cents):
         """Jinja filter: integer cents -> '$1,234.56'. Money is always stored as whole cents."""
-        return f"${cents // 100:,}.{cents % 100:02d}"
+        sign, cents = ("−", -cents) if cents < 0 else ("", cents)
+        return f"{sign}${cents // 100:,}.{cents % 100:02d}"
 
     from .services.common import DomainError
 

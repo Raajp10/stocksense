@@ -30,7 +30,7 @@ Chapter 2 — Problem Definition and Requirements Analysis: users, functional sc
 
 Chapter 3 — Software Design and Architecture: component diagram, entity model, transactional consistency and calendar-based calculations.
 
-Chapter 4 — Implementation: catalog and media, QR workflows, inventory services, purchase orders, dashboard and exports.
+Chapter 4 — Implementation: catalog and media, QR workflows, inventory services, purchase orders, dashboard and exports, till sales import and money insights.
 
 Chapter 5 — Testing and Results: automated evidence, concurrency and rollback testing, interface screenshots, installation and release verification.
 
@@ -305,6 +305,24 @@ The product library now offers image cards and a compact table, category chips, 
 Browser tests exercise the actual receipt upload/review/receive buttons, adding/removing rows, bulk destination assignment, owner request to staff counting to owner approval, recount and print controls, live navigation links and narrow layouts. Existing inventory, purchasing and camera workflows continue to pass.
 
 ---PAGE---
+# Chapter 4: Implementation
+## 4.9 Till sales import and money insights
+
+A review from a café owner's and an investor's point of view found two gaps. Sales had to be typed in one at a time, and the dashboard showed stock but not money. Both were added.
+
+[[screenshot:money-panel.png]]
+
+Figure 8. Actual owner money panel on the demo data after a Square report import: gross profit and margin, cash tied up in slow stock and sales at risk, each with the products behind the number.
+
+Till sales import reads the item-sales export of Square, Toast, Clover or any till (CSV or Excel). Columns are recognized by common names (Item, SKU, Barcode, Qty, Date, Price or Gross sales), and preamble and total rows are skipped. Rows are matched by SKU or barcode first, then by exact normalized name, and rows for the same product, day and price are combined. Unknown items are listed and skipped. If the till sold more than the recorded stock, the preview blocks the import and asks for the missing delivery or a stock count first.
+
+Recording uses the same engine as manual sales: one transaction under the store lock, one Operation receipt per sale line, stock taken from the chosen location first and then from others, and a ledger row for every movement. Operation tokens are derived from a SHA-256 hash of the uploaded file, so uploading the same report again is refused instead of double-counting sales. A sale's date is set to noon local time on its business day, so imported history feeds the 14-day reorder average.
+
+The owner dashboard now answers three money questions. Gross profit is units sold multiplied by sale price minus today's product cost, with margin as a percentage of revenue. Cash tied up in slow stock values the units beyond 30 days of expected sales at cost (all units when nothing sold in 14 days). Sales at risk values, at selling price, the units a product will be short before a delivery ordered today can arrive, using the supplier's lead time. Each product page also shows profit per unit and margin, and highlights items sold at or below cost.
+
+These figures are deliberately simple and explained on screen. Profit uses current cost rather than historical cost, and demand during stockouts is understated by recorded sales, so "sales at risk" is a conservative estimate. A one-page business case (docs/business-case.md) sets out the target customer, a proposed $29 per location monthly price against competitors that start near $200, a four-week three-café pilot with measurable outcomes, and the main risks.
+
+---PAGE---
 # Chapter 5: Testing and Results
 ## 5.1 Test strategy and execution evidence
 
@@ -318,7 +336,7 @@ The fixture creates an empty schema through Alembic, two stores, owner/staff acc
 
 The browser fixture runs a local threaded HTTP server and a real browser. It covers sale, transfer, draft/approval/receipt, catalog setup, photo upload, staff settings, mobile overflow and camera-denial fallback. A generated video stream contains an actual product QR image, allowing the real decoder to locate and parse it. This verifies software decoding behavior while explicitly excluding physical camera optics.
 
-The current release passed 213 automated tests: 194 service/configuration/HTTP/OCR/Gemini/Excel/waste/barcode cases on both SQLite and PostgreSQL, plus 19 Playwright browser workflows, including a synthetic camera stream showing a drawn EAN-13 barcode. A crawl of every reachable page as owner and staff (208 page visits) found no server, script, image or layout errors including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
+The current release passed 223 automated tests: 203 service/configuration/HTTP/OCR/Gemini/Excel/waste/barcode/till-sales/money cases on both SQLite and PostgreSQL, plus 20 Playwright browser workflows, including a synthetic camera stream showing a drawn EAN-13 barcode and a till-report import followed by the dashboard money panel. An earlier crawl of every reachable page as owner and staff (208 page visits) found no server, script, image or layout errors including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
 
 ---PAGE---
 # Chapter 5: Testing and Results
