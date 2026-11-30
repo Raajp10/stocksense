@@ -2,7 +2,7 @@
 {% extends 'base.html' %}
 {% block content %}
 <a class="back-link" href="{{url_for('catalog.products')}}">← Products</a>
-<div class="page-heading"><div><span class="eyebrow">FROM SPREADSHEET TO SHELF</span><h1>Import products from Excel</h1>
+<div class="page-heading"><div><span class="eyebrow">From spreadsheet to shelf</span><h1>Import products from Excel</h1>
 <p class="muted">Add many products at once, with prices, reorder levels and opening stock. You'll see a preview before anything is saved.</p></div>
 <a class="btn btn-outline-secondary" href="{{url_for('catalog_import.template')}}">Download Excel template</a></div>
 <div class="workflow-steps"><span class="{{'' if result else 'current'}}">1 · Upload sheet</span><span class="{{'current' if result else ''}}">2 · Check preview</span><span>3 · Import</span></div>

@@ -1,7 +1,7 @@
 """Product list import from Excel (.xlsx) or CSV: read -> preview -> confirm (all rows or none).
 
 Columns are matched by name (any order, common synonyms):
-  Name*, SKU, Category, Unit, Cost, Price, Reorder level, Supplier, Opening stock, Location, Description
+  Name*, SKU, Category, Unit, Cost, Price, Reorder level, Supplier, Opening stock, Location, Description, Barcode
 Rows whose SKU already exists UPDATE that product (name, prices, category, unit, reorder
 level, supplier). New SKUs CREATE products; their opening stock is recorded in the
 ledger. Stock of existing products is never changed here (use Stock reviews for that).
@@ -22,7 +22,8 @@ MAX_BYTES = 5 * 1024 * 1024
 MAX_ROWS = 1000
 COLUMNS = {
     'name': ('name', 'product', 'productname', 'item', 'itemname', 'title'),
-    'sku': ('sku', 'code', 'itemcode', 'productcode', 'barcode', 'id', 'productid'),
+    'sku': ('sku', 'code', 'itemcode', 'productcode', 'id', 'productid'),
+    'barcode': ('barcode', 'ean', 'upc', 'gtin', 'ean13', 'upca'),
     'category': ('category', 'type', 'group', 'department'),
     'unit': ('unit', 'units', 'uom', 'pack'),
     'cost': ('cost', 'unitcost', 'costprice', 'buyprice', 'purchaseprice'),
@@ -35,10 +36,10 @@ COLUMNS = {
 }
 ALIASES = {alias: field for field, names in COLUMNS.items() for alias in names}
 TEMPLATE_ROWS = [
-    ['Name', 'SKU', 'Category', 'Unit', 'Cost', 'Price', 'Reorder level', 'Supplier', 'Opening stock', 'Location', 'Description'],
-    ['Chai latte mix', 'CHAI-001', 'Pantry', 'bag', 6.20, 9.50, 4, 'Sunrise Pantry', 10, 'B-04', 'Powdered chai for lattes'],
-    ['Paper straws', 'STR-001', 'Supplies', 'box', 3.15, 0, 5, 'CupCo Supplies', 20, 'B-04', ''],
-    ['Oat milk', 'OAT-001', 'Dairy alternatives', 'carton', 3.40, 5.75, 6, 'Midwest Dairy', '', '', 'Existing SKU: updates price/cost'],
+    ['Name', 'SKU', 'Category', 'Unit', 'Cost', 'Price', 'Reorder level', 'Supplier', 'Opening stock', 'Location', 'Description', 'Barcode'],
+    ['Chai latte mix', 'CHAI-001', 'Pantry', 'bag', 6.20, 9.50, 4, 'Sunrise Pantry', 10, 'B-04', 'Powdered chai for lattes', ''],
+    ['Paper straws', 'STR-001', 'Supplies', 'box', 3.15, 0, 5, 'CupCo Supplies', 20, 'B-04', '', ''],
+    ['Oat milk', 'OAT-001', 'Dairy alternatives', 'carton', 3.40, 5.75, 6, 'Midwest Dairy', '', '', 'Existing SKU: updates price/cost', ''],
 ]
 
 
@@ -120,7 +121,8 @@ def preview(store_id, rows):
     locations = {l.code.casefold(): l for l in db.session.scalars(select(Location).where(Location.store_id == store_id, Location.archived.is_(False)))}
     default_location = next((l for l in locations.values() if l.kind == 'backroom'), next(iter(locations.values()), None))
     default_supplier = next(iter(sorted(suppliers.values(), key=lambda s: s.id)), None)
-    out, seen = [], set()
+    barcodes = {p.barcode: p.id for p in products.values() if p.barcode}
+    out, seen, seen_barcodes = [], set(), set()
     for number, row in enumerate(rows[header_at + 1:], start=header_at + 2):
         cells = {f: v for f, v in zip(fields, row) if f}
         if not any(str(v).strip() for v in cells.values() if v is not None): continue
@@ -135,6 +137,18 @@ def preview(store_id, rows):
         if existing and existing.archived: errors.append(f'SKU {sku} belongs to an archived product. Restore it first.')
         if sku and sku.casefold() in seen: errors.append(f'SKU {sku} appears twice in this file.')
         if sku: seen.add(sku.casefold())
+        barcode = None
+        if _text(cells.get('barcode'), 48):
+            from .scan import barcode_value
+            try:
+                barcode = barcode_value(_text(cells.get('barcode'), 48))
+            except DomainError as exc:
+                errors.append(str(exc))
+        if barcode:
+            owner_of = barcodes.get(barcode)
+            if owner_of and (not existing or owner_of != existing.id): errors.append(f'Barcode {barcode} already belongs to another product.')
+            if barcode in seen_barcodes: errors.append(f'Barcode {barcode} appears twice in this file.')
+            seen_barcodes.add(barcode)
         supplier_name = _text(cells.get('supplier'), 100)
         opening = _whole(cells.get('opening_stock'), 'Opening stock', errors)
         location_code = _text(cells.get('location'), 40)
@@ -148,7 +162,7 @@ def preview(store_id, rows):
                     supplier=supplier_name, supplier_id=(suppliers[supplier_name.casefold()].id if supplier_name.casefold() in suppliers else None),
                     new_supplier=bool(supplier_name) and supplier_name.casefold() not in suppliers,
                     opening=opening or 0, location_id=location.id if location else None, location=location.code if location else '',
-                    description=_text(cells.get('description'), 1000), notes=[], errors=errors)
+                    description=_text(cells.get('description'), 1000), barcode=barcode, notes=[], errors=errors)
         if not supplier_name and not existing and default_supplier is None and not errors:
             item['new_supplier'] = True; item['supplier'] = 'General supplier'
         if existing and opening:
@@ -178,7 +192,7 @@ def apply(actor, rows, token):
             db.session.commit(); return dict(previous.result, duplicate=True)
         check = preview(actor.store_id, [list(TEMPLATE_ROWS[0])] + [[r['name'], r['sku'], r['category'], r['unit'],
             None if r['cost_cents'] is None else Decimal(r['cost_cents']) / 100, None if r['price_cents'] is None else Decimal(r['price_cents']) / 100,
-            r['reorder_level'], r['supplier'], r['opening'] or None, r['location'], r['description']] for r in rows])
+            r['reorder_level'], r['supplier'], r['opening'] or None, r['location'], r['description'], r.get('barcode')] for r in rows])
         bad = [(original, r) for original, r in zip(rows, check['rows']) if r['errors']]
         if bad: raise DomainError(f'Row {bad[0][0]["row"]}: ' + ' '.join(bad[0][1]['errors']) + ' Upload the corrected file again.')
         op = Operation(store_id=actor.store_id, token=token, fingerprint=fingerprint, kind='catalog_import', actor_id=actor.id)
@@ -199,11 +213,13 @@ def apply(actor, rows, token):
                 for field in ('cost_cents', 'price_cents', 'reorder_level'):
                     if r[field] is not None: setattr(p, field, r[field])
                 if r['supplier']: p.supplier_id = supplier.id
+                if r['barcode']: p.barcode = r['barcode']
                 updated += 1
             else:
                 p = Product(store_id=actor.store_id, supplier_id=supplier.id, name=r['name'], sku=r['sku'] or 'XL-' + uuid4().hex[:8].upper(),
                             category=r['category'] or 'General', unit=r['unit'] or 'unit', description=r['description'],
-                            cost_cents=r['cost_cents'] or 0, price_cents=r['price_cents'] or 0, reorder_level=r['reorder_level'] or 0)
+                            cost_cents=r['cost_cents'] or 0, price_cents=r['price_cents'] or 0, reorder_level=r['reorder_level'] or 0,
+                            barcode=r['barcode'])
                 db.session.add(p); db.session.flush(); created += 1
                 if r['opening']:
                     move(actor, op, p, r['location_id'], r['opening'], 'Opening balance (Excel import)', 'opening'); units += r['opening']
@@ -221,7 +237,7 @@ def template_xlsx():
     book = Workbook(); sheet = book.active; sheet.title = 'Products'
     for row in TEMPLATE_ROWS: sheet.append(row)
     for cell in sheet[1]: cell.font = Font(bold=True); cell.fill = PatternFill('solid', fgColor='E8ECE4')
-    for column, width in zip('ABCDEFGHIJK', (24, 12, 18, 10, 8, 8, 13, 18, 14, 10, 32)): sheet.column_dimensions[column].width = width
+    for column, width in zip('ABCDEFGHIJKL', (24, 12, 18, 10, 8, 8, 13, 18, 14, 10, 32, 16)): sheet.column_dimensions[column].width = width
     sheet.freeze_panes = 'A2'
     help_sheet = book.create_sheet('How to')
     for line in ['StockSense product import', '',
@@ -230,6 +246,7 @@ def template_xlsx():
                  'New SKU or blank SKU: a new product is CREATED (a SKU is generated when blank).',
                  'Opening stock + Location (e.g. B-04): starting quantity for NEW products only. Blank location = backroom.',
                  'Supplier: matched by name; a new name creates a new supplier.',
+                 'Barcode (optional): the EAN/UPC printed on the package, so the camera or a USB scanner finds the product.',
                  'Cost / Price: numbers like 3.50. Reorder level / Opening stock: whole numbers.',
                  'You will see a preview with any errors before anything is saved.']:
         help_sheet.append([line])
