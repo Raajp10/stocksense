@@ -33,7 +33,8 @@ def login(page,url,staff=False):
     page.get_by_label('Password',exact=True).fill('test-password')
     page.get_by_role('button',name='Sign in',exact=False).click()
     expect(page.get_by_role('heading',name='Good stock. Better days.')).to_be_visible()
-    assert page.evaluate("!!Chart.getChart(document.getElementById('sales-chart'))")
+    # Chart.js loads with `defer`; wait for it instead of racing it on a busy machine.
+    page.wait_for_function("window.Chart && !!Chart.getChart(document.getElementById('sales-chart'))",timeout=15000)
 
 
 def test_owner_end_to_end(page,live_url):

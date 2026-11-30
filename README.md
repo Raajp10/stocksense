@@ -2,6 +2,8 @@
 
 A location-aware inventory and reorder assistant for a small café or shop. Built by Raaj Patel for Software Design I. Owners manage stock and suppliers; staff record sales, deliveries, transfers and physical counts. The reorder assistant explains its numbers using recent recorded sales.
 
+**Class demo: double-click `DEMO/START_DEMO_MAC.command` (Windows: `DEMO/START_DEMO_WINDOWS.bat`) and follow [DEMO/DEMO_SCRIPT.md](DEMO/DEMO_SCRIPT.md).**
+
 **New here? Start with [HOW_TO_RUN/README.md](HOW_TO_RUN/README.md)** for step-by-step setup (macOS/Windows, double-click start scripts, demo-day fresh database) and [HOW_TO_RUN/CODE_MAP.md](HOW_TO_RUN/CODE_MAP.md) for what every file does.
 
 ## Problem

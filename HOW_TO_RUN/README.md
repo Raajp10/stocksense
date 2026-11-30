@@ -75,6 +75,9 @@ To see the passwords, run `cat .env` (macOS) or `type .env` (Windows) in the pro
 
 ## 4. Fresh demo for class (December 9)
 
+**Easiest:** double-click `DEMO/START_DEMO_MAC.command`. It does everything below and also opens Chrome and the demo bills folder. Then follow `DEMO/DEMO_SCRIPT.md`.
+
+
 The reorder numbers use the **last 14 completed days** of sales. A database seeded weeks ago has old sales, so the demo numbers drift. On demo day, run:
 
 ```sh
