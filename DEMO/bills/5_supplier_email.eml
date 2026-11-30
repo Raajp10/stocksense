@@ -1,0 +1,18 @@
+From: Midwest Dairy Co <orders@midwestdairy.example>
+To: orders@your-cafe.example
+Date: Mon, 7 Dec 2026 09:12:00 -0600
+Content-Type: text/plain; charset=utf-8
+Subject: Invoice INV-5521 - delivery today
+
+Hi! Here is today's delivery:
+
+Description        Qty   Unit Price   Amount
+Oat Milk 1L         12      3.50       42.00
+Almond Milk 1L       6      3.75       22.50
+Whole Milk 4L        4      5.10       20.40
+
+Subtotal: 84.90
+Total: 84.90
+
+Thanks,
+Midwest Dairy Co

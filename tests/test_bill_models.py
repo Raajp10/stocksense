@@ -107,3 +107,27 @@ def test_misread_total_or_tax_lines_do_not_become_products(name, noise):
 def test_garbled_total_line_is_not_an_item():
     data = parse_text('MIDWEST DAIRY CO\nPaper Straws  1  3.15  3.15\nAX  9.91\nTOTAL  3.15')
     assert [l['name'] for l in data['lines']] == ['Paper Straws']
+
+
+def test_bill_lines_match_catalog_names_ignoring_size_words_but_not_different_sizes(app, owner):
+    from app.services.documents import match_suggestions
+    from app.extensions import db
+    from app.models import Product
+    with app.app_context():
+        store = owner.store_id if hasattr(owner, 'store_id') else 1
+        catalog = {p.name: p.id for p in db.session.query(Product).filter_by(store_id=store)}
+        name = next(iter(catalog))
+        data = {'metadata': {'supplier_name': '', 'email': ''}, 'lines': [
+            dict(name=name.upper() + ' 1L', sku='', category='', unit='', price='', product_id='', location_id=''),
+            dict(name=name + ' IL', sku='', category='', unit='', price='', product_id='', location_id=''),
+            dict(name='Completely New Thing', sku='', category='', unit='', price='', product_id='', location_id='')]}
+        out = match_suggestions(store, data)['lines']
+        assert out[0]['product_id'] == out[1]['product_id'] == str(catalog[name]) and 'size words ignored' in out[0]['match']
+        assert out[2]['product_id'] == ''
+
+
+def test_different_printed_sizes_never_auto_match():
+    from app.services.documents import name_key, name_sizes
+    assert name_key('12 oz cups') == name_key('16 oz cups')
+    assert name_sizes('12 oz cups') != name_sizes('16 oz cups')
+    assert name_sizes('Oat Milk IL') == name_sizes('Oat milk 1L') == {'1l'}
