@@ -11,7 +11,7 @@ from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 from PIL import Image, ImageDraw, ImageFont
 from .extensions import db
-from .models import Store, User, Supplier, Location, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
+from .models import Store, User, Supplier, Location, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, MenuItem, RecipeLine, PriceChange, now
 from .services.inventory import execute, reconciliation
 from .services.reorder import utc_bounds
 
@@ -141,6 +141,25 @@ def seed(app, reference=None):
         db.session.add(order);db.session.flush()
         db.session.add(PurchaseOrderItem(store_id=store.id,order_id=order.id,product_id=product.id,
             destination_id=back.id,quantity=qty,cost_cents=product.cost_cents))
+    # Menu items with recipes (amounts per serving, in each product's unit; cups/lids are sleeves of 50).
+    by_name={p.name:p for p in products}
+    menu_plan=[('Oat latte','Coffee',525,[('Oat milk',250),('Coffee beans',18),('12 oz cups',20),('12 oz lids',20)]),
+               ('Vanilla oat latte','Coffee',595,[('Oat milk',250),('Coffee beans',18),('Vanilla syrup',30),('12 oz cups',20),('12 oz lids',20)]),
+               ('Cappuccino','Coffee',425,[('Whole milk',200),('Coffee beans',18),('12 oz cups',20),('12 oz lids',20)]),
+               ('Hot chocolate','Hot drinks',450,[('Whole milk',250),('Cocoa powder',40),('12 oz cups',20),('12 oz lids',20)]),
+               ('Oat hot chocolate','Hot drinks',350,[('Oat milk',300),('Cocoa powder',50),('12 oz cups',20),('12 oz lids',20)]),
+               ('Earl Grey tea','Tea',325,[('Earl Grey tea',20),('12 oz cups',20),('12 oz lids',20)])]
+    for name,category,price,recipe in menu_plan:
+        item=MenuItem(store_id=store.id,name=name,category=category,price_cents=price)
+        db.session.add(item);db.session.flush()
+        for product_name,milli in recipe:
+            db.session.add(RecipeLine(store_id=store.id,menu_item_id=item.id,product_id=by_name[product_name].id,milli=milli))
+    # Supplier price history: oat milk went up on the last dairy bill, coffee beans came down.
+    for product_name,old,days_ago,source,supplier in [('Oat milk',320,6,'Bill MD-2041 · Midwest Dairy',suppliers[0]),
+                                                      ('Coffee beans',318,9,'Order #0007',suppliers[2])]:
+        db.session.add(PriceChange(store_id=store.id,product_id=by_name[product_name].id,supplier_id=supplier.id,old_cents=old,
+            new_cents=by_name[product_name].cost_cents,source=source,
+            created_at=utc_bounds(today-timedelta(days=days_ago),today,store.timezone)[0]+timedelta(hours=15)))
     # A separate store is deliberately present to exercise isolation.
     other=Store(name='Isolation Test Store',timezone='America/Chicago')
     db.session.add(other);db.session.flush()
@@ -148,7 +167,7 @@ def seed(app, reference=None):
     db.session.commit()
     if reconciliation(store.id):
         raise click.ClickException('Seed reconciliation failed.')
-    click.echo(f'Seeded 18 products, 3 suppliers, 3 locations, 30 days of synthetic sales. Reference date: {today}.')
+    click.echo(f'Seeded 18 products, 6 menu items, 3 suppliers, 3 locations, 30 days of synthetic sales. Reference date: {today}.')
     click.echo('Owner: owner@stocksense.test; staff: staff@stocksense.test. Passwords are your environment values.')
 
 

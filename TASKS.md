@@ -40,3 +40,4 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] Excel/CSV product import (preview → confirm, atomic, opening stock), Excel supplier bills, 18 product photos in demo seed; 191 tests pass.
 - [x] Audit: waste tracking, needs-attention alerts + badge, PO PDF + supplier email, realistic demo data, local times, package barcodes (EAN/UPC/Code 128).
 - [x] Retailer/investor pass: till sales import (Square/Toast/Clover CSV/Excel, duplicate-report protection), "Where the money is" dashboard (gross profit, slow-stock cash, sales at risk), per-unit margin, docs/business-case.md (customer, pricing vs competitors, 4-week pilot, risks).
+- [x] Competitor gap pass (MarketMan/WISK/Square): menu items with recipes and food-cost %, till import of menu items uses ingredients (fractional carry), supplier price-change tracking with dashboard alerts and product price history.

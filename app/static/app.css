@@ -145,3 +145,14 @@ details[open]::details-content{height:auto}
 .sales-actions{align-items:flex-end}
 .sales-confirm{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
 .sales-confirm label{margin:0;min-width:220px}
+/* Menu & recipes */
+.menu-table td small{display:block}
+.recipe-rows{display:grid;gap:8px;margin-bottom:6px}
+.recipe-row{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:8px}
+.empty-state{text-align:center;padding:40px 25px}
+/* Supplier price changes */
+.price-row{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:11px 0;border-top:1px solid #eef1e8}
+.price-row:first-of-type{border-top:0}
+.price-row small{grid-column:1/-1}
+.price-up{color:#b93b28;font-weight:600}.price-down{color:#2c6a4c;font-weight:600}
+.nowrap{white-space:nowrap}

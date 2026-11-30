@@ -132,6 +132,8 @@ def execute(actor, kind, payload, token):
             for item in sorted(order.items, key=lambda i: (i.product_id, i.destination_id)):
                 product = scoped(Product, item.product_id, actor.store_id, active=True)
                 move(actor, op, product, item.destination_id, item.quantity, f"Order #{order.id}", "order_receipt")
+                from .prices import record
+                record(actor, product, item.cost_cents, order.supplier_id, f"Order #{order.id:04d}")
             order.status, order.received_at, order.received_by = "received", now(), actor.id
             result["order_id"] = order.id
         elif kind == "document_receipt":
