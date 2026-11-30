@@ -1,0 +1,44 @@
+{# sales_import.html: Owner uploads the till/POS item-sales export, checks the preview, and records the sales. -#}
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">From the till, not the keyboard</span><h1>Import till sales</h1>
+<p class="muted">Upload the item-sales report from Square, Toast, Clover or any till. StockSense takes the sold items off stock and uses them for reorder suggestions. You'll see a preview first.</p></div></div>
+<div class="workflow-steps"><span class="{{'' if result else 'current'}}">1 · Upload report</span><span class="{{'current' if result else ''}}">2 · Check preview</span><span>3 · Record sales</span></div>
+{% if not result %}
+<div class="detail-grid">
+<section class="panel"><span class="feature-symbol">⇣</span><h2>Upload the till report</h2>
+<form method="post" enctype="multipart/form-data" data-busy-label="Reading till report…"><input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<label>CSV or Excel file<input class="form-control" type="file" name="sheet" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" required></label>
+<p class="small muted">Square: Reports → Item sales → Export. Toast: Reports → Product mix → Export. Clover: Reports → Items → Export. Max 5 MB.</p>
+<button class="btn btn-primary">Preview sales</button></form></section>
+<section class="panel"><h2>What StockSense reads</h2><p class="small muted">Columns can be in any order; common till names are recognized.</p>
+<table class="table table-sm small"><tbody>
+<tr><td>Item / SKU / Barcode</td><td>Matched to your products (SKU or barcode first, then exact name)</td></tr>
+<tr><td>Qty / Items sold</td><td>Units sold</td></tr>
+<tr><td>Date</td><td>Sale day (blank = today)</td></tr>
+<tr><td>Price or Gross sales</td><td>Unit price, or total ÷ qty (blank = your product price)</td></tr>
+</tbody></table>
+<p class="small muted">The same report can't be recorded twice, so re-uploading by mistake is safe.</p></section></div>
+{% else %}
+<section class="panel">
+<h2>{{filename}}</h2>
+<p><strong>{{result.units}}</strong> units sold · <strong>{{result.revenue_cents|money}}</strong> in sales · <strong>{{result.lines|length}}</strong> product-days{% if result.problems %} · <span class="text-danger"><strong>{{result.problems}}</strong> row{{"" if result.problems==1 else "s"}} not matched</span>{% endif %}</p>
+{% if result.already_imported %}<div class="alert alert-danger">This exact report was already recorded. Nothing will be added twice.</div>
+{% elif result.blocked %}<div class="alert alert-warning">Some products don't have enough stock recorded for these sales. Record the missing delivery or a stock count, then upload again.</div>
+{% elif result.problems %}<div class="alert alert-warning">Rows that don't match a product will be skipped. Add those products (or fix the names) and import them in a later report.</div>{% endif %}
+<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>Day</th><th>Product</th><th class="text-end">Sold</th><th class="text-end">Unit price</th><th class="text-end">Sales</th><th class="text-end">In stock now</th><th>Notes</th></tr></thead>
+<tbody>{% for l in result.lines %}<tr class="{{'table-danger' if l.error else ''}}">
+<td>{{l.day}}</td><td>{{l.product}}</td><td class="text-end">{{l.quantity}}</td><td class="text-end">{{l.unit_cents|money}}</td>
+<td class="text-end">{{(l.quantity * l.unit_cents)|money}}</td><td class="text-end">{{l.stock}}</td><td class="small text-danger">{{l.error or ''}}</td></tr>{% endfor %}
+{% for r in result.rows if r.errors %}<tr class="table-warning"><td>row {{r.row}}</td><td>{{r.name}}{% if r.code %} <span class="muted">({{r.code}})</span>{% endif %}</td><td class="text-end">{{r.quantity}}</td><td></td><td></td><td></td>
+<td class="small">{% for e in r.errors %}<div>{{e}}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="button-row sales-actions">
+{% if not result.blocked and result.lines %}<form method="post" action="{{url_for('sales_import.confirm')}}" class="sales-confirm"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}">
+<label class="small">Take stock from<select class="form-select form-select-sm" name="location_id">{% for loc in locations %}<option value="{{loc.id}}">{{loc.name}} ({{loc.code}})</option>{% endfor %}</select></label>
+<button class="btn btn-primary">Record {{result.units}} unit{{"" if result.units==1 else "s"}} sold</button></form>{% endif %}
+<a class="btn btn-outline-secondary" href="{{url_for('sales_import.upload')}}">Upload a different report</a></div>
+<p class="small muted">If a product runs out at the chosen location, the rest comes from your other locations.</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -423,3 +423,16 @@ def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
     page.goto(live_url+'/')
     expect(page.get_by_role('heading',name='Thrown away')).to_be_visible()
     expect(page.locator('.waste-panel')).to_contain_text('Oat milk')
+
+
+def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
+    (tmp_path/'square.csv').write_text('Item Name,Items Sold,Gross Sales\nOat milk,2,$11.00\nBlueberry muffin,1,$3.50\n')
+    login(page,live_url)
+    page.get_by_role('link',name='Import till sales').click()
+    page.get_by_label('CSV or Excel file').set_input_files(str(tmp_path/'square.csv'))
+    page.get_by_role('button',name='Preview sales').click()
+    expect(page.get_by_text('Blueberry muffin')).to_be_visible()
+    page.get_by_role('button',name='Record 2 units sold').click()
+    expect(page.get_by_role('alert')).to_contain_text('Recorded 2 units sold')
+    expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
+    expect(page.get_by_text('Gross profit')).to_be_visible()
