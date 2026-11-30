@@ -7,7 +7,10 @@ root=Path(__file__).resolve().parents[1]
 output=root/'docs'/'screenshots';output.mkdir(exist_ok=True)
 config=dotenv_values(root/'.env')
 with sync_playwright() as p:
-    browser=p.chromium.launch(channel='chrome')
+    import os
+    # Installed Chrome when present (as before), otherwise Playwright's bundled Chromium.
+    try: browser=p.chromium.launch(channel=os.getenv('SCREENSHOT_CHANNEL','chrome'))
+    except Exception: browser=p.chromium.launch()
     page=browser.new_page(viewport={'width':1440,'height':1050},device_scale_factor=1)
     errors=[]
     page.on('pageerror',lambda error:errors.append(str(error)))

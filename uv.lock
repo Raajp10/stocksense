@@ -855,6 +855,7 @@ dependencies = [
     { name = "qrcode" },
     { name = "rapidocr" },
     { name = "rapidocr-onnxruntime" },
+    { name = "reportlab" },
     { name = "sqlalchemy" },
 ]
 
@@ -885,6 +886,7 @@ requires-dist = [
     { name = "qrcode", specifier = ">=8,<9" },
     { name = "rapidocr", specifier = "==3.10.0" },
     { name = "rapidocr-onnxruntime", specifier = ">=1.4.4,<2" },
+    { name = "reportlab", specifier = ">=4,<5" },
     { name = "sqlalchemy", specifier = ">=2.0,<2.1" },
 ]
 

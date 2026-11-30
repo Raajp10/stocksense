@@ -39,7 +39,17 @@ def report(store_id, start=None, end=None):
         Product, Product.id == StockMovement.product_id).join(Location, Location.id == StockMovement.location_id).join(
         User, User.id == StockMovement.actor_id).where(StockMovement.store_id == store_id).order_by(
         StockMovement.id.desc()).limit(12)).all()
+    # Waste (expired/damaged/spoiled) in the same dates, valued at current catalog cost.
+    wasted = db.session.execute(select(StockMovement.product_id, func.sum(-StockMovement.delta)).where(
+        StockMovement.store_id == store_id, StockMovement.kind == "waste",
+        StockMovement.created_at >= lo, StockMovement.created_at < hi).group_by(StockMovement.product_id)).all()
+    waste = sorted(((by_id[pid], int(units), int(units) * by_id[pid].cost_cents) for pid, units in wasted),
+                   key=lambda t: (-t[2], t[0].name))
+    # Needs attention: out of stock, at/below threshold, or projected to run out within its supplier cover.
+    attention = sorted((r for r in recs if r["stock"] == 0 or r["low"] or r["risk"]),
+                       key=lambda r: (r["days_remaining"] if r["days_remaining"] is not None else (0 if r["stock"] == 0 else 999), r["product"].name))
     return dict(start=start, end=end, timezone=store.timezone, sales=sales, products=by_id,
+        waste=waste, waste_units=sum(w[1] for w in waste), waste_cost=sum(w[2] for w in waste), attention=attention,
         revenue=sum(s.quantity*s.price_cents for s in sales), units=sum(s.quantity for s in sales),
         stock_value=sum(quantity(store_id,p.id)*p.cost_cents for p in products),
         low_count=sum(r["low"] for r in recs), risk_count=sum(r["risk"] for r in recs),
