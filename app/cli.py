@@ -11,7 +11,7 @@ from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 from PIL import Image, ImageDraw, ImageFont
 from .extensions import db
-from .models import Store, User, Supplier, Location, Product, ShelfRule, Sale, PurchaseOrder, PurchaseOrderItem, now
+from .models import Store, User, Supplier, Location, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
 from .services.inventory import execute, reconciliation
 from .services.reorder import utc_bounds
 
@@ -45,6 +45,20 @@ def fixture_photo(directory, index, name, sku=None):
     return key
 
 
+def sales_pattern(daily, today, seed_value):
+    """30 days of sales averaging `daily` per day: busier Fri-Sun, quieter Mon, a little noise (deterministic)."""
+    import random
+    if not daily: return [0]*30
+    rng=random.Random(seed_value)
+    weekday=[0.75,0.9,0.95,1.0,1.2,1.35,1.15]
+    raw=[daily*weekday[(today-timedelta(days=day)).weekday()]*rng.uniform(0.75,1.25) for day in range(30,0,-1)]
+    scale=daily*30/sum(raw)
+    plan=[max(0,round(x*scale)) for x in raw]
+    plan[-1]+=daily*30-sum(plan)  # keep the 30-day total exact
+    if plan[-1]<0: plan[plan.index(max(plan))]+=plan[-1];plan[-1]=0
+    return plan
+
+
 def seed(app, reference=None):
     """Create the fictional demo store, users (passwords from .env), suppliers, locations, products, sales and orders. Refuses to overwrite."""
     # Demo passwords come from .env; nothing secret is stored in the repository.
@@ -60,7 +74,10 @@ def seed(app, reference=None):
     owner=User(store_id=store.id,email='owner@stocksense.test',name='Raaj Patel',role='owner',password_hash=generate_password_hash(owner_password))
     staff=User(store_id=store.id,email='staff@stocksense.test',name='Jamie Lee',role='staff',password_hash=generate_password_hash(staff_password))
     db.session.add_all([owner,staff]);db.session.flush()
-    suppliers=[Supplier(store_id=store.id,name=name,contact='demo@'+domain+'.test',lead_time_days=lead,safety_days=2) for name,domain,lead in [('Midwest Dairy','midwest',3),('CupCo Supplies','cupco',5),('Sunrise Pantry','sunrise',2)]]
+    # Fictional contacts on the reserved .test domain, so "Email supplier" has an address to fill in.
+    suppliers=[Supplier(store_id=store.id,name=name,contact='Orders desk',email='orders@'+domain+'.test',phone=phone,
+        lead_time_days=lead,safety_days=2) for name,domain,lead,phone in [('Midwest Dairy','midwest',3,'(219) 555-0142'),
+        ('CupCo Supplies','cupco',5,'(219) 555-0177'),('Sunrise Pantry','sunrise',2,'(219) 555-0190')]]
     db.session.add_all(suppliers)
     shelf=Location(store_id=store.id,code='A-02',name='Shelf A-02',kind='shelf',area='Sales floor',aisle='A',shelf='02',bin='Front')
     back=Location(store_id=store.id,code='B-04',name='Backroom B-04',kind='backroom',area='Backroom',aisle='B',shelf='04',bin='Reserve')
@@ -84,8 +101,11 @@ def seed(app, reference=None):
             # 180 historical units + current 8. Reclassify history timestamps below.
             execute(owner,'opening',dict(product_id=p.id,location_id=shelf.id,quantity=183),f'seed_opening_{i:020}')
             execute(owner,'receipt',dict(product_id=p.id,location_id=back.id,quantity=5,reason='Seed backroom stock'),f'seed_backroom_{i:019}')
+            # Realistic day-to-day variation. The last 14 completed days are the proposal chart
+            # (5,7,6,4,8,9,5,6,5,7,6,4,6,6 = 84 units = 6/day), so the reorder example stays 22.
+            oat=[6,5,7,6,4,8,7,5,6,6,7,5,6,6,7,5]+[5,7,6,4,8,9,5,6,5,7,6,4,6,6]
             for day in range(30,0,-1):
-                result=execute(owner,'sale',dict(product_id=p.id,location_id=shelf.id,quantity=6),f'seed_sale_{i:03}_{day:020}')
+                result=execute(owner,'sale',dict(product_id=p.id,location_id=shelf.id,quantity=oat[30-day]),f'seed_sale_{i:03}_{day:020}')
                 sale=db.session.scalar(select(Sale).where(Sale.operation_id==result['operation_id']))
                 lo,_=utc_bounds(today-timedelta(days=day),today,store.timezone)
                 sale.effective_at=lo+timedelta(hours=12)
@@ -93,15 +113,24 @@ def seed(app, reference=None):
         else:
             daily=0 if i in (16,17) else (i%4)+1
             end_stock=4 if i==1 else 18+i*3
-            execute(owner,'opening',dict(product_id=p.id,location_id=shelf.id,quantity=end_stock+daily*30),f'seed_opening_{i:020}')
+            plan=sales_pattern(daily,today,i)
+            execute(owner,'opening',dict(product_id=p.id,location_id=shelf.id,quantity=end_stock+sum(plan)),f'seed_opening_{i:020}')
             execute(owner,'receipt',dict(product_id=p.id,location_id=back.id,quantity=15+i,reason='Seed backroom stock'),f'seed_backroom_{i:019}')
             if daily:
                 for day in range(30,0,-1):
-                    result=execute(owner,'sale',dict(product_id=p.id,location_id=shelf.id,quantity=daily),f'seed_sale_{i:03}_{day:020}')
+                    if not plan[30-day]: continue
+                    result=execute(owner,'sale',dict(product_id=p.id,location_id=shelf.id,quantity=plan[30-day]),f'seed_sale_{i:03}_{day:020}')
                     sale=db.session.scalar(select(Sale).where(Sale.operation_id==result['operation_id']))
                     lo,_=utc_bounds(today-timedelta(days=day),today,store.timezone)
                     sale.effective_at=lo+timedelta(hours=12+i%5)
                     db.session.commit()
+    # A little recorded waste (perishables), back-dated into the last week, so the waste panel has history.
+    for n,(index,qty,reason,days_ago) in enumerate([(12,4,'Expired — unsold at close',2),(2,2,'Spoiled — fridge door left open',5),(12,3,'Expired — unsold at close',6),(15,1,'Damaged — dropped bottle',3)]):
+        result=execute(owner,'waste',dict(product_id=products[index].id,location_id=back.id,quantity=qty,reason=reason),f'seed_waste_{n:021}')
+        moment=utc_bounds(today-timedelta(days=days_ago),today,store.timezone)[0]+timedelta(hours=21)
+        for movement in db.session.scalars(select(StockMovement).where(StockMovement.operation_id==result['operation_id'])):
+            movement.created_at=moment
+        db.session.commit()
     db.session.add(ShelfRule(store_id=store.id,product_id=products[0].id,shelf_id=shelf.id,source_id=back.id,target=5))
     # Demonstrate both order states without affecting the oat-milk example.
     products[1].reorder_level=35
