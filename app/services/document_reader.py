@@ -194,6 +194,7 @@ def summary_label(name):
     from difflib import SequenceMatcher
     if not re.search(r'[A-Za-z]{2}',name): return True
     letters=re.sub(r'[^a-z]','',name.lower())
+    if len(letters)<=5 and re.search(r'[+=~^|\\]',name): return True
     return len(letters)<=5 and (SequenceMatcher(None,letters,'total').ratio()>=.75 or SequenceMatcher(None,letters,'tax').ratio()>=.8)
 
 
