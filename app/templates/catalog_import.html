@@ -1,0 +1,42 @@
+{# catalog_import.html: Owner imports products from Excel/CSV: upload, preview with errors, confirm. -#}
+{% extends 'base.html' %}
+{% block content %}
+<a class="back-link" href="{{url_for('catalog.products')}}">← Products</a>
+<div class="page-heading"><div><span class="eyebrow">FROM SPREADSHEET TO SHELF</span><h1>Import products from Excel</h1>
+<p class="muted">Add many products at once, with prices, reorder levels and opening stock. You'll see a preview before anything is saved.</p></div>
+<a class="btn btn-outline-secondary" href="{{url_for('catalog_import.template')}}">Download Excel template</a></div>
+<div class="workflow-steps"><span class="{{'' if result else 'current'}}">1 · Upload sheet</span><span class="{{'current' if result else ''}}">2 · Check preview</span><span>3 · Import</span></div>
+{% if not result %}
+<div class="detail-grid">
+<section class="panel"><span class="feature-symbol">▦</span><h2>Upload your product list</h2>
+<form method="post" enctype="multipart/form-data" data-busy-label="Reading spreadsheet…"><input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<label>Excel or CSV file<input class="form-control" type="file" name="sheet" accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" required></label>
+<p class="small muted">.xlsx or .csv · up to 1,000 products · max 5 MB. The first sheet (or a sheet named “Products”) is used.</p>
+<button class="btn btn-primary">Preview import →</button></form></section>
+<section class="panel"><h2>Columns</h2><p class="small muted">Only <strong>Name</strong> is required. Columns can be in any order and common names work (e.g. “Item”, “Qty”, “Selling price”).</p>
+<table class="table table-sm small"><tbody>
+<tr><td>Name</td><td>Product name</td></tr><tr><td>SKU</td><td>Existing SKU → <strong>update</strong> that product. New or blank → <strong>create</strong></td></tr>
+<tr><td>Category, Unit</td><td>e.g. Pantry, bag</td></tr><tr><td>Cost, Price</td><td>e.g. 3.50</td></tr>
+<tr><td>Reorder level</td><td>Low-stock warning level</td></tr><tr><td>Supplier</td><td>Matched by name; new names are created</td></tr>
+<tr><td>Opening stock, Location</td><td>Starting quantity for new products, e.g. 10 at B-04 (blank = backroom)</td></tr>
+</tbody></table></section></div>
+{% else %}
+<section class="panel">
+<h2>{{filename}}</h2>
+<p><strong>{{result.creates}}</strong> new products · <strong>{{result.updates}}</strong> updates · <strong>{{result.units}}</strong> opening units{% if result.errors %} · <span class="text-danger"><strong>{{result.errors}}</strong> rows need fixing</span>{% endif %}</p>
+{% if result.errors %}<div class="alert alert-warning">Fix the highlighted rows in your spreadsheet and upload it again. Nothing has been saved.</div>{% endif %}
+<div class="table-responsive"><table class="table table-sm align-middle">
+<thead><tr><th>Row</th><th>Action</th><th>Name</th><th>SKU</th><th>Category / unit</th><th>Cost</th><th>Price</th><th>Reorder</th><th>Supplier</th><th>Opening stock</th><th>Notes</th></tr></thead>
+<tbody>{% for r in result.rows %}<tr class="{{'table-danger' if r.errors else ''}}">
+<td>{{r.row}}</td><td>{% if r.errors %}<span class="badge text-bg-danger">Fix</span>{% elif r.action=='create' %}<span class="badge text-bg-success">New</span>{% else %}<span class="badge text-bg-secondary">Update</span>{% endif %}</td>
+<td>{{r.name}}</td><td>{{r.sku or 'auto'}}</td><td>{{r.category or '—'}} / {{r.unit or '—'}}</td>
+<td>{{(r.cost_cents|money) if r.cost_cents is not none else '—'}}</td><td>{{(r.price_cents|money) if r.price_cents is not none else '—'}}</td>
+<td>{{r.reorder_level if r.reorder_level is not none else '—'}}</td><td>{{r.supplier or 'default'}}</td>
+<td>{{r.opening ~ ' at ' ~ r.location if r.opening else '—'}}</td>
+<td class="small">{% for e in r.errors %}<div class="text-danger">{{e}}</div>{% endfor %}{% for n in r.notes %}<div class="muted">{{n}}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+<div class="button-row">
+{% if not result.errors %}<form method="post" action="{{url_for('catalog_import.confirm')}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}"><button class="btn btn-primary">Import {{result.creates + result.updates}} products</button></form>{% endif %}
+<a class="btn btn-outline-secondary" href="{{url_for('catalog_import.upload')}}">Upload a different file</a></div>
+</section>
+{% endif %}
+{% endblock %}

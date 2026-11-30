@@ -47,7 +47,9 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `routes.py` | Login, dashboard, products, scan, sales/receipts/transfers, refills, counts, reorder, orders, CSV exports, owner settings | `/login`, `/`, `/products`, `/scan`, `/inventory/<kind>`, `/refills`, `/reorder`, `/orders`, `/exports/*.csv`, `/manage/*` |
 | `documents.py` | Receive & import bills, receipts, PDFs and emails | `/imports` |
 | `reviews.py` | Stock reviews (stocktakes) | `/stocktakes` |
+| `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
+| `seed_images/` | Product photos used by the demo seed (`<SKU>.jpg`) | |
 | `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |
 | `templates/` | Jinja HTML pages. Each one starts with a `{# … #}` comment saying what it is | |
 | `static/app.js` | Double-submit guard, import row editing, stock review selection, dashboard chart, Ask examples | |
@@ -71,6 +73,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `document_checks.py` | Exact money checks: qty × cost = line total; items + tax + shipping − discount = total |
 | `documents.py` | Import drafts, review saving, supplier/product matching, receive stock, create an order, reverse a receipt |
 | `quick_receive.py` | The simple upload → check items → add stock form, shared by owners and workers |
+| `catalog_import.py` | Excel/CSV product list: read sheet, match columns by name, validate rows, apply all-or-nothing with opening stock in the ledger |
 | `ask.py` | Ask StockSense: picks one **read-only** tool, runs it on this store's data, builds the answer table |
 | `gemini_bill.py` | Optional free Google Gemini bill reader (`BILL_GEMINI`): returns structured fields that go through the same parser and checks |
 | `ask_provider.py` | Calls Ollama (local) or Gemini to choose the tool. The model never sees data and never writes SQL |
@@ -98,6 +101,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `test_quick_receive.py` | Simple bill receive flow |
 | `test_bill_models.py` | Both OCR models, auto fallback and total borrowing, two-line items, receipt total labels, misread Total/Tax lines |
 | `test_gemini_bill.py` | Gemini bill reader: request shape, off by default, fallback only when local fails, quota/outage handling |
+| `test_excel_import.py` | Excel/CSV import preview, atomic apply, duplicate protection, staff denied, Excel bills, template |
 | `test_ask.py` | Ask StockSense validation, fallback, scoping, no writes |
 | `test_config.py` | Production secret rule, secure cookies and security headers |
 | `e2e/test_workflows.py` | Real browser: sale, transfer, orders, scanner (synthetic camera), imports, reviews, Ask, mobile |
