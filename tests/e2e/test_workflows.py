@@ -1,4 +1,5 @@
 """Playwright browser tests: real clicks through sale, transfer, orders, scanner, imports, reviews, Ask, mobile."""
+import re
 import threading
 import os
 from pathlib import Path
@@ -357,3 +358,22 @@ def test_ask_owner_examples_followup_clear_and_mobile(page,live_url):
     capture_business_screen(page,'ask-stocksense.png')
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('8')
+
+
+def test_owner_imports_products_from_excel(page,live_url,tmp_path):
+    from openpyxl import Workbook
+    book=Workbook();sheet_rows=book.active
+    for row in [['Name','SKU','Category','Unit','Cost','Price','Reorder level','Opening stock'],
+                ['Chai latte mix','CHAI-001','Pantry','bag',6.2,9.5,4,10],['Matcha powder','MAT-001','Pantry','tin',12.4,18,3,6]]:
+        sheet_rows.append(row)
+    book.save(tmp_path/'new_products.xlsx')
+    login(page,live_url)
+    page.goto(live_url+'/products')
+    page.get_by_role('link',name='Import from Excel').click()
+    expect(page.get_by_role('heading',name='Import products from Excel')).to_be_visible()
+    page.get_by_label('Excel or CSV file').set_input_files(str(tmp_path/'new_products.xlsx'))
+    page.get_by_role('button',name='Preview import').click()
+    expect(page.get_by_text('Chai latte mix')).to_be_visible()
+    page.get_by_role('button',name=re.compile(r'^Import \d+ products')).click()
+    expect(page.get_by_role('alert')).to_contain_text('2 new products')
+    expect(page.get_by_text('Matcha powder').first).to_be_visible()

@@ -37,3 +37,4 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] Bill OCR upgrade: benchmarked 6 engine setups; PP-OCRv6 small + PP-OCRv4 fallback (BILL_OCR_ENGINE); parser fixes; 166 tests pass. See docs/bill-ocr-benchmark.md.
 - [x] Optional free Google Gemini (gemini-3.5-flash-lite) bill reader fallback (BILL_GEMINI) + scripts/check_gemini.py live check; 179 tests pass. Live Gemini call still needs Raaj's free key.
 - [x] DEMO folder: one-click Mac/Windows launchers, 5 sample bills, click-by-click script; bill lines now match catalog names ignoring size words; full rehearsal passed; 181 tests pass.
+- [x] Excel/CSV product import (preview → confirm, atomic, opening stock), Excel supplier bills, 18 product photos in demo seed; 191 tests pass.

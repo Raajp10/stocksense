@@ -87,6 +87,8 @@ def create_app(config=None):
     app.register_blueprint(reviews)
     from .assistant import assistant
     app.register_blueprint(assistant)
+    from .catalog_import import catalog_import
+    app.register_blueprint(catalog_import)
     from .cli import register_commands
     register_commands(app)
 
