@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO, StringIO
 from pathlib import Path
 import csv
+import re
 from uuid import uuid4
 from flask import (Blueprint, render_template, request, redirect, url_for, flash, abort,
                    send_file, send_from_directory, current_app, jsonify)
@@ -146,17 +147,29 @@ def products():
     if request.args.get("archived") != "1":
         query = query.where(Product.archived.is_(False))
     term = request.args.get("q", "").strip()[:100]
+    unfiltered = query  # kept for the typo-tolerant fallback below
     if term:
         query = query.where(or_(Product.name.ilike(f"%{term}%"), Product.sku.ilike(f"%{term}%"), Product.category.ilike(f"%{term}%")))
+    loc = None
     if request.args.get("location"):
         loc = find(Location, whole(request.args["location"], 1))
+        unfiltered = unfiltered.join(StockBalance, StockBalance.product_id == Product.id).where(
+            StockBalance.location_id == loc.id, StockBalance.quantity > 0)
         query = query.join(StockBalance, StockBalance.product_id == Product.id).where(
             StockBalance.location_id == loc.id, StockBalance.quantity > 0)
     category=request.args.get('category','').strip()[:60]
     if category:
         query=query.where(Product.category==category)
     items = db.session.scalars(query.order_by(Product.name)).all()
+    close_matches = False
+    if term and not items:
+        # Nothing contains the exact text: allow one typo per word ("mlik" -> "milk", "suger" -> "sugar").
+        if category:
+            unfiltered = unfiltered.where(Product.category == category)
+        items = [p for p in db.session.scalars(unfiltered.order_by(Product.name)).all() if fuzzy_match(term, p)]
+        close_matches = bool(items)
     quantities={p.id:quantity(sid(),p.id) for p in items}
+    here = stock_map() if loc else {}
     status=request.args.get('status','')
     if status=='low': items=[p for p in items if quantities[p.id]<=p.reorder_level]
     elif status=='empty': items=[p for p in items if quantities[p.id]==0]
@@ -168,9 +181,31 @@ def products():
     categories=db.session.execute(select(Product.category,func.count(Product.id)).where(
         Product.store_id==sid(),Product.archived.is_(False)).group_by(Product.category).order_by(Product.category)).all()
     return render_template("products.html", products=items, quantities=quantities, locations=rows(Location),
+        location=loc, here={p.id: here.get((p.id, loc.id), 0) for p in items} if loc else {},
+        term=term, close_matches=close_matches,
         categories=categories,view='table' if request.args.get('view')=='table' else 'cards',
         low_count=sum(quantities[p.id]<=p.reorder_level for p in items),
         suppliers={s.id:s for s in rows(Supplier,False)})
+
+
+def one_typo(a, b):
+    """True if a and b differ by at most one edit (insert, delete, change, or swap of two neighbours)."""
+    if a == b:
+        return True
+    if abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long = sorted((a, b), key=len)
+    return any(long[:i] + long[i + 1:] == short for i in range(len(long)))
+
+
+def fuzzy_match(term, product):
+    """Every typed word (3+ letters) is within one typo of the start of some word in the name/SKU/category."""
+    words = re.findall(r"[a-z0-9]+", " ".join([product.name, product.sku, product.category]).lower())
+    typed = [w for w in re.findall(r"[a-z0-9]+", term.lower()) if len(w) >= 3]
+    return bool(typed) and all(any(one_typo(t, w[:len(t)]) or one_typo(t, w) for w in words) for t in typed)
 
 
 @catalog.route("/products/new", methods=["GET", "POST"])
@@ -182,12 +217,22 @@ def product_edit(ident=None):
     if request.method == "POST":
         try:
             lock_store(current_user, True)
-            supplier_id = whole(request.form.get("supplier_id"), 1)
-            scoped(Supplier, supplier_id, sid(), True)
+            # "+ New ..." choices: the select sends NEW and the matching *_new text box holds the value.
+            category = text_field("category_new" if request.form.get("category") == NEW else "category", 60)
+            unit = text_field("unit_new" if request.form.get("unit") == NEW else "unit", 30)
+            if request.form.get("supplier_id") == NEW:
+                supplier_id = new_supplier_from_form()
+            else:
+                supplier_id = whole(request.form.get("supplier_id"), 1)
+                scoped(Supplier, supplier_id, sid(), True)
             values = dict(name=text_field("name",120), sku=text_field("sku",60),
-                description=text_field("description",1000,False), category=text_field("category",60),
-                unit=text_field("unit",30), cost_cents=cents("cost"), price_cents=cents("price"),
+                description=text_field("description",1000,False), category=category,
+                unit=unit, cost_cents=cents("cost"), price_cents=cents("price"),
                 reorder_level=whole(request.form.get("reorder_level")), supplier_id=supplier_id)
+            photo = request.files.get("photo")
+            if photo and photo.filename:
+                photo_key = save_image(photo)  # validated + resized; removed again below if saving fails
+                values["image_key"] = photo_key
             import re
             if not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", values["sku"]):
                 raise DomainError("SKU may contain letters, numbers, dots, underscores and hyphens.")
@@ -213,14 +258,72 @@ def product_edit(ident=None):
                 else:
                     db.session.commit()
             else:
+                old_photo = product.image_key if "image_key" in values else None
                 for key,value in values.items():
                     setattr(product, key, value)
                 db.session.commit()
-            flash("Product saved. Add or replace its photo below.", "success")
+                remove_image(old_photo)
+            flash("Product saved.", "success")
             return redirect(url_for("catalog.product_detail", ident=product.id))
         except (DomainError, IntegrityError, OperationalError) as exc:
             fail(exc)
-    return render_template("product_form.html", product=product, suppliers=rows(Supplier), locations=rows(Location), categories=sorted({p.category for p in rows(Product)}), token=request.form.get("token") or uuid4().hex)
+            if "photo_key" in locals(): remove_image(photo_key)
+            product = find(Product, ident, True) if ident else None
+    units = sorted({*COMMON_UNITS, *(p.unit for p in rows(Product, False))}, key=str.casefold)
+    return render_template("product_form.html", product=product, suppliers=rows(Supplier), locations=rows(Location),
+        categories=sorted({p.category for p in rows(Product, False)}, key=str.casefold), units=units, NEW=NEW,
+        token=request.form.get("token") or uuid4().hex)
+
+
+NEW = "__new__"
+COMMON_UNITS = ("unit", "each", "pack", "box", "case", "carton", "bottle", "can", "jar", "bag", "dozen",
+                "kg", "g", "lb", "oz", "L", "mL", "gallon")
+
+
+def new_supplier_from_form():
+    """Create the supplier typed into the product form's "+ New supplier" box (or reuse one with that name)."""
+    name = text_field("supplier_new", 100)
+    existing = db.session.scalar(select(Supplier).where(Supplier.store_id == sid(), func.lower(Supplier.name) == name.lower()))
+    if existing:
+        if existing.archived:
+            raise DomainError(f"Supplier {existing.name} is archived. Restore it under Suppliers first.")
+        return existing.id
+    supplier = Supplier(store_id=sid(), name=name, email=text_field("supplier_new_email", 150, False),
+                        phone=text_field("supplier_new_phone", 60, False))
+    db.session.add(supplier); db.session.flush()
+    return supplier.id
+
+
+@catalog.get("/products/barcode-lookup")
+@owner_required
+def barcode_lookup():
+    """Scanned code -> JSON details to prefill the product form.
+
+    1. A StockSense QR label or a barcode/SKU already in this store -> that product (avoid duplicates).
+    2. Otherwise a retail barcode is looked up in the free Open Food Facts database (BARCODE_LOOKUP=off disables).
+    """
+    from .services.scan import gtin_valid, barcode_variants
+    code = request.args.get("code", "").strip()[:200]
+    if not code:
+        return {"found": False, "message": "No code scanned."}, 400
+    try:
+        product = resolve(sid(), code)
+    except DomainError:
+        product = None
+    if product:
+        return {"found": True, "source": "store", "product_id": product.id, "url": url_for("catalog.product_detail", ident=product.id),
+                "name": product.name, "message": f"Already in your store: {product.name} ({product.sku})."}
+    if code.startswith("stocksense:"):
+        return {"found": False, "message": "That StockSense label belongs to a product that isn't in this store."}
+    digits = code if code.isdigit() else ""
+    if not digits or not gtin_valid(digits.zfill(13) if len(digits) == 12 else digits):
+        return {"found": False, "barcode": code, "message": "Code saved. No product details are available for it; fill them in below."}
+    from .services.product_lookup import lookup
+    details = lookup(digits)
+    if not details:
+        return {"found": False, "barcode": digits, "message": "Barcode saved. No public product details found; fill them in below."}
+    return {"found": True, "source": "openfoodfacts", "barcode": digits, **details,
+            "message": f"Found \u201c{details['name']}\u201d in Open Food Facts. Check the details before saving."}
 
 
 @catalog.get("/products/<int:ident>")
@@ -232,7 +335,9 @@ def product_detail(ident):
     history = db.session.execute(select(StockMovement, Location.code, User.name).join(
         Location, Location.id == StockMovement.location_id).join(User, User.id == StockMovement.actor_id).where(
         StockMovement.store_id == sid(), StockMovement.product_id == ident).order_by(StockMovement.id.desc()).limit(100)).all()
-    return render_template("product_detail.html", product=product, balances=balances, total=quantity(sid(),ident), history=history)
+    has_history = bool(history) or bool(db.session.scalar(select(PurchaseOrderItem.id).where(PurchaseOrderItem.product_id == ident).limit(1)))
+    return render_template("product_detail.html", product=product, balances=balances, total=quantity(sid(),ident), history=history,
+                           has_history=has_history, remove_token=uuid4().hex)
 
 
 @catalog.post("/products/<int:ident>/photo")
@@ -325,6 +430,81 @@ def archive(entity,ident):
     except (DomainError,IntegrityError,OperationalError) as exc:
         fail(exc)
     return redirect(url_for("catalog.products") if model==Product else url_for("catalog.manage",entity=entity))
+
+
+@catalog.post("/products/<int:ident>/remove")
+@owner_required
+def remove_product(ident):
+    """Owner: remove a product.
+
+    Never used (no stock history, sales, orders, counts or shelf rules) -> deleted for good.
+    Used before -> any stock left is written off (recorded in the ledger) and the product is archived,
+    so past sales and reports stay correct. Open orders, pending counts and active reviews must be resolved first.
+    """
+    product = find(Product, ident, True)
+    try:
+        if request.form.get("confirm") != "yes":
+            raise DomainError("Tick the box to confirm you want to remove this product.")
+        lock_store(current_user, True)
+        blockers = [
+            ("an open purchase order", select(PurchaseOrderItem.id).join(PurchaseOrder, PurchaseOrder.id == PurchaseOrderItem.order_id).where(
+                PurchaseOrder.store_id == sid(), PurchaseOrder.status.in_(["draft", "approved"]), PurchaseOrderItem.product_id == ident)),
+            ("a pending stock count", select(StockCountRequest.id).where(StockCountRequest.store_id == sid(),
+                StockCountRequest.product_id == ident, StockCountRequest.status == "pending")),
+            ("an active stock review", select(CountSessionLine.id).join(CountSession, CountSession.id == CountSessionLine.session_id).where(
+                CountSession.store_id == sid(), CountSession.status.in_(["counting", "submitted"]), CountSessionLine.product_id == ident)),
+        ]
+        for what, query in blockers:
+            if db.session.scalar(query.limit(1)):
+                raise DomainError(f"This product is on {what}. Finish or cancel that first, then remove it.")
+        used = any(db.session.scalar(q.limit(1)) for q in (
+            select(StockMovement.id).where(StockMovement.store_id == sid(), StockMovement.product_id == ident),
+            select(PurchaseOrderItem.id).where(PurchaseOrderItem.product_id == ident),
+            select(StockCountRequest.id).where(StockCountRequest.store_id == sid(), StockCountRequest.product_id == ident),
+            select(CountSessionLine.id).where(CountSessionLine.product_id == ident)))
+        if not used:
+            db.session.execute(ShelfRule.__table__.delete().where(ShelfRule.store_id == sid(), ShelfRule.product_id == ident))
+            name, photo = product.name, product.image_key
+            db.session.delete(product); db.session.commit(); remove_image(photo)
+            flash(f"{name} deleted.", "success")
+            return redirect(url_for("catalog.products"))
+        db.session.execute(ShelfRule.__table__.delete().where(ShelfRule.store_id == sid(), ShelfRule.product_id == ident))
+        result = execute(current_user, "write_off", {"product_id": ident,
+            "reason": text_field("reason", 200, False) or "Product removed"}, request.form.get("token"))
+        left = result.get("written_off", 0)
+        flash(f"{product.name} removed" + (f"; {left} {product.unit} written off" if left else "")
+              + ". Its sales history is kept (find it with “Include archived”).", "success")
+        return redirect(url_for("catalog.products"))
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+    return redirect(url_for("catalog.product_detail", ident=ident))
+
+
+@catalog.route("/categories", methods=["GET", "POST"])
+@owner_required
+def categories():
+    """Owner: rename a category, or remove it by moving its products into another category."""
+    if request.method == "POST":
+        try:
+            lock_store(current_user, True)
+            old = text_field("old", 60)
+            new = text_field("new", 60)
+            if old == new:
+                raise DomainError("Choose a different name or category.")
+            items = db.session.scalars(select(Product).where(Product.store_id == sid(), Product.category == old)).all()
+            if not items:
+                raise DomainError("That category has no products.")
+            for p in items:
+                p.category = new
+            db.session.commit()
+            action = "moved to" if request.form.get("action") == "remove" else "renamed to"
+            flash(f"{old}: {len(items)} {'product' if len(items) == 1 else 'products'} {action} {new}.", "success")
+            return redirect(url_for("catalog.categories"))
+        except (DomainError, IntegrityError, OperationalError) as exc:
+            fail(exc)
+    counts = db.session.execute(select(Product.category, func.count(Product.id)).where(Product.store_id == sid())
+        .group_by(Product.category).order_by(func.lower(Product.category))).all()
+    return render_template("categories.html", categories=counts)
 
 
 @catalog.post('/<entity>/<int:ident>/restore')

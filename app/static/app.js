@@ -106,3 +106,38 @@ if(quickItems){
 }
 // Ask StockSense: clicking an example question fills and submits the form.
 document.querySelectorAll('[data-ask-example]').forEach(button=>button.addEventListener('click',()=>{const form=document.getElementById('ask-form');form.querySelector('[name=question]').value=button.dataset.askExample;form.requestSubmit();}));
+
+// Product library live search: filters the products on screen as you type (name, SKU, barcode, category,
+// supplier). Exact text first; if nothing contains it, allow one typo per word ("mlik" finds milk).
+// "Apply filters" still searches on the server with every filter.
+const liveSearch=document.querySelector('[data-live-search]');
+if(liveSearch){
+ const items=[...document.querySelectorAll('[data-live-item]')];
+ const count=document.querySelector('[data-live-count]'),empty=document.querySelector('[data-live-empty]'),termOut=document.querySelector('[data-live-term]');
+ const oneTypo=(a,b)=>{
+  if(a===b)return true;if(Math.abs(a.length-b.length)>1)return false;
+  if(a.length===b.length){const d=[];for(let i=0;i<a.length;i++)if(a[i]!==b[i])d.push(i);
+   return d.length===1||(d.length===2&&d[1]===d[0]+1&&a[d[0]]===b[d[1]]&&a[d[1]]===b[d[0]]);}
+  const [s,l]=a.length<b.length?[a,b]:[b,a];for(let i=0;i<l.length;i++)if(l.slice(0,i)+l.slice(i+1)===s)return true;return false;
+ };
+ const fuzzy=(term,text)=>{const words=text.match(/[a-z0-9]+/g)||[],typed=(term.match(/[a-z0-9]+/g)||[]).filter(w=>w.length>=3);
+  return typed.length>0&&typed.every(t=>words.some(w=>oneTypo(t,w.slice(0,t.length))||oneTypo(t,w)));};
+ const apply=()=>{
+  const term=liveSearch.value.toLowerCase().trim();
+  let shown=items.filter(i=>!term||term.split(/\s+/).every(t=>i.dataset.search.includes(t)));
+  if(term&&!shown.length)shown=items.filter(i=>fuzzy(term,i.dataset.search));
+  items.forEach(i=>i.hidden=!shown.includes(i));
+  if(count)count.textContent=shown.length+(shown.length===1?' product':' products')+' in view';
+  if(empty){empty.hidden=!(term&&!shown.length&&items.length);if(termOut)termOut.textContent=liveSearch.value.trim();}
+ };
+ liveSearch.addEventListener('input',apply);
+}
+
+// "+ New …" choices (product form): picking the last option reveals a box to type the new value.
+document.querySelectorAll('select[data-choice-new]').forEach(select=>{
+ const name=select.dataset.choiceNew;
+ const box=select.form.querySelector('[data-new-group="'+name+'"]')||select.form.querySelector('[name="'+name+'"]');
+ const sync=()=>{const on=select.value==='__new__';box.hidden=!on;const first=box.matches('input')?box:box.querySelector('input');
+  first.required=on;if(on&&document.activeElement===select)first.focus();};
+ select.addEventListener('change',sync);sync();
+});

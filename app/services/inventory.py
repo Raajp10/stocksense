@@ -58,12 +58,12 @@ def execute(actor, kind, payload, token):
     """One transaction for authorization, idempotency, balances, ledger and receipt.
 
     kind: sale | receipt | transfer | opening | order_receipt | document_receipt |
-    document_reversal | count_session | adjustment.
+    document_reversal | count_session | adjustment | write_off.
     `token` is a one-time id from the form: resending the same form returns the
     first result instead of recording the sale twice.
     """
     try:
-        actor = lock_store(actor, owner=kind in ("opening", "adjustment", "document_reversal", "count_session"))
+        actor = lock_store(actor, owner=kind in ("opening", "adjustment", "document_reversal", "count_session", "write_off"))
         # Idempotency: the same token + same data returns the first result; same token + different data is refused.
         if not re.fullmatch(r"[a-zA-Z0-9_-]{16,64}", token or ""):
             raise DomainError("Invalid submission token. Reload the form.")
@@ -132,6 +132,18 @@ def execute(actor, kind, payload, token):
         elif kind == "document_reversal":
             from .documents import reverse_receipt
             result.update(reverse_receipt(actor,op,payload))
+        # Owner removes a product that still has stock: zero every location (ledger keeps why), then archive it.
+        elif kind == "write_off":
+            product = scoped(Product, whole(payload["product_id"], 1), actor.store_id, active=True)
+            reason = str(payload.get("reason", "")).strip()[:200] or "Product removed"
+            rows = db.session.scalars(select(StockBalance).where(StockBalance.store_id == actor.store_id,
+                StockBalance.product_id == product.id, StockBalance.quantity > 0).order_by(StockBalance.location_id)).all()
+            written = 0
+            for row in rows:
+                written += row.quantity
+                move(actor, op, product, row.location_id, -row.quantity, f"Written off: {reason}", "write_off")
+            product.archived = True
+            result.update(product_id=product.id, written_off=written)
         elif kind == "count_session":
             from .stocktakes import approve_session
             result.update(approve_session(actor,op,payload))

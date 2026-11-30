@@ -84,6 +84,12 @@ The default **Receive & import** flow is now **upload → check items → add st
 
 Recognition supports common tabular and receipt layouts; it is not a guarantee that every unfamiliar layout, handwriting, currency or case-size convention is understood. Up to 10 MB, 5 PDF pages and 100 item lines per import. Non-USD costs require explicit conversion to the store's USD unit costs before confirmation. Supplier-reference and exact-document checks prevent common duplicate imports. Existing catalog prices/costs are retained; receipt costs stay on the document/order. An owner can explicitly update supplier contact details.
 
+## Products: search, categories, photos and removing
+
+- **Search** filters the product cards as you type (name, SKU, barcode, category or supplier) and tolerates one typo per word ("mlik" finds milk); **Apply filters** runs the full search with category, location, stock and sort filters. Opening a location's **View products** shows only what is stored there, with the quantity at that spot.
+- **Product form:** Category, Stock unit and Supplier are pickers; choose **+ New…** to create one on the spot. Add a photo directly in the form (phones can take it with the camera). **Scan** reads a barcode or QR code into the Barcode field: a code already in your store links to that product; a retail barcode is looked up in the free Open Food Facts database to fill the name, category and description (only the barcode digits are sent; set `BARCODE_LOOKUP=off` to disable).
+- **Remove product** (product page): a product that was never stocked or sold is deleted; otherwise any stock left is written off in the ledger and the product is archived so past sales stay correct. **Manage categories** renames a category or removes it by moving its products to another one.
+
 ## Barcodes and QR labels
 
 **Scan & record** reads StockSense QR labels and manufacturer barcodes: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39 and ITF. It uses the browser's native BarcodeDetector when available (Chrome on Android, Safari 17+) and the bundled ZXing decoder otherwise; frames never leave the device. A 1-D barcode must read the same twice in a row before it is accepted.

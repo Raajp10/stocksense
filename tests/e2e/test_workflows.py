@@ -165,7 +165,7 @@ def test_owner_catalog_photo_location_and_staff_setup(page,live_url,tmp_path):
     page.get_by_role('button',name='Save product').click()
     expect(page.locator('.stock-total')).to_contain_text('7')
     photo=tmp_path/'photo.png';Image.new('RGB',(100,80),'green').save(photo)
-    page.get_by_label('Product photo',exact=True).set_input_files(str(photo))
+    page.get_by_label('Add a product photo',exact=True).set_input_files(str(photo))
     page.get_by_role('button',name='Save photo').click()
     expect(page.get_by_role('alert')).to_contain_text('Photo saved')
     page.get_by_role('link',name='Print QR label').click()
@@ -406,3 +406,43 @@ def test_owner_imports_products_from_excel(page,live_url,tmp_path):
     page.get_by_role('button',name=re.compile(r'^Import \d+ products')).click()
     expect(page.get_by_role('alert')).to_contain_text('2 new products')
     expect(page.get_by_text('Matcha powder').first).to_be_visible()
+
+
+def test_live_search_new_choices_and_scan_in_product_form(page, live_url, app):
+    # Live search filters as you type, tolerates a typo, and shows "No results found".
+    login(page, live_url)
+    page.goto(live_url + '/products')
+    search = page.get_by_label('Search products')
+    search.fill('mlik')
+    expect(page.locator('[data-live-item]:visible')).to_have_count(1)
+    expect(page.locator('[data-live-count]')).to_have_text('1 product in view')
+    search.fill('qqqq')
+    expect(page.get_by_role('heading', name='No results found')).to_be_visible()
+    search.fill('')
+    expect(page.locator('[data-live-empty]')).to_be_hidden()
+    # Number boxes have no spin arrows.
+    page.goto(live_url + '/products/new')
+    assert page.evaluate("getComputedStyle(document.querySelector('input[name=reorder_level]')).appearance") in ('textfield', 'auto')
+    # "+ New category…" reveals a box for the name.
+    page.get_by_label('Category', exact=True).select_option('__new__')
+    expect(page.get_by_label('New category name')).to_be_visible()
+    page.get_by_label('Supplier', exact=True).select_option('__new__')
+    expect(page.get_by_label('New supplier name')).to_be_visible()
+    # Scan a barcode that already belongs to a product: the field fills and links to that product.
+    import base64
+    from io import BytesIO
+    from tests.barcode_image import ean13_image
+    with app.app_context():
+        db.session.get(Product, 1).barcode = '4006381333931'; db.session.commit()
+    buffer = BytesIO(); ean13_image('4006381333931').save(buffer, 'PNG')
+    url = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
+    page.evaluate("window.__forceZXing=true")
+    page.evaluate("""url=>{Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
+       const image=new Image();image.src=url;await image.decode();
+       const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;const c=canvas.getContext('2d');
+       const draw=()=>{c.fillStyle='#bbb';c.fillRect(0,0,1280,720);c.drawImage(image,-image.width*0.85+640,-image.height*0.85+360,image.width*1.7,image.height*1.7);};
+       draw();setInterval(draw,50);return canvas.captureStream(20);}})}""", url)
+    page.get_by_role('button', name='Scan', exact=True).click()
+    expect(page.locator('[data-barcode-field]')).to_have_value('4006381333931', timeout=15000)
+    expect(page.locator('[data-barcode-status]')).to_contain_text('Already in your store')
+    expect(page.get_by_role('link', name='Open Oat milk →')).to_be_visible()
