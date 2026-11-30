@@ -41,7 +41,7 @@ def login(page,url,staff=False):
 def test_owner_end_to_end(page,live_url):
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
-    page.get_by_label('SKU or StockSense QR payload').fill('OAT-001')
+    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
     page.get_by_role('button',name='Find product').click()
     page.get_by_label('Quantity').fill('2')
     page.get_by_label('Source location').select_option('1')
@@ -91,7 +91,7 @@ def test_camera_denial_fallback(page,live_url):
     page.goto(live_url+'/scan?mode=sale')
     page.get_by_role('button',name='Start camera').click()
     expect(page.get_by_role('status')).to_contain_text('permission was denied')
-    page.get_by_label('SKU or StockSense QR payload').fill('OAT-001')
+    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
     page.get_by_role('button',name='Find product').click()
     expect(page.get_by_role('heading',name='Record a sale')).to_be_visible()
 
@@ -111,6 +111,35 @@ def test_actual_decoder_with_synthetic_video_no_stock_writes(page,live_url):
     expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=15000)
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('8')
+
+
+@pytest.mark.parametrize('native',[False,True])
+def test_ean13_barcode_decoder_with_synthetic_video(page,live_url,app,native):
+    # Real vendored ZXing decoder (and the native BarcodeDetector when the browser has one)
+    # on a generated stream: tilted, scaled EAN-13 on a grey background. Not a physical camera test.
+    import base64
+    from io import BytesIO
+    from tests.barcode_image import ean13_image
+    with app.app_context():
+        db.session.get(Product,1).barcode='4006381333931';db.session.commit()
+    buffer=BytesIO();ean13_image('4006381333931').save(buffer,'PNG')
+    url='data:image/png;base64,'+base64.b64encode(buffer.getvalue()).decode()
+    if not native: page.add_init_script('window.__forceZXing=true;')
+    page.add_init_script("""Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+       const image=new Image();image.src='%s';await image.decode();
+       const canvas=document.createElement('canvas');canvas.width=1280;canvas.height=720;
+       const c=canvas.getContext('2d');
+       const draw=()=>{c.fillStyle='#bbb';c.fillRect(0,0,1280,720);c.save();c.translate(640,360);c.rotate(0.05);
+         c.drawImage(image,-image.width*0.85,-image.height*0.85,image.width*1.7,image.height*1.7);c.restore();};
+       draw();setInterval(draw,50);return canvas.captureStream(20);
+    }});""" % url)
+    login(page,live_url)
+    page.goto(live_url+'/scan?mode=sale')
+    if native and not page.evaluate("'BarcodeDetector' in window"): pytest.skip('Browser has no native BarcodeDetector')
+    page.get_by_role('button',name='Start camera').click()
+    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=15000)
+    page.goto(live_url+'/products/1')
+    expect(page.locator('.stock-total')).to_contain_text('8')  # scanning never changes stock
 
 
 def test_owner_catalog_photo_location_and_staff_setup(page,live_url,tmp_path):

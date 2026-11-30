@@ -9,6 +9,7 @@ Vendored browser assets, retained unchanged so classroom operation does not requ
 | Bootstrap CSS | 5.3.8 | https://github.com/twbs/bootstrap | `app/static/vendor/bootstrap-LICENSE.txt` (MIT) |
 | Chart.js | 4.5.1 | https://github.com/chartjs/Chart.js | `app/static/vendor/chartjs-LICENSE.txt` (MIT) |
 | jsQR | 1.4.0 | https://github.com/cozmo/jsQR | `app/static/vendor/jsqr-LICENSE.txt` (Apache-2.0) |
+| ZXing for JS (`@zxing/library`, UMD) | 0.21.3 | https://github.com/zxing-js/library | `app/static/vendor/zxing-LICENSE.txt` (Apache-2.0) |
 
 jsQR has an older upstream release; it was selected as a small, offline decoder with real browser fixture verification rather than relying on the browser-specific BarcodeDetector API. Re-evaluate its maintenance status before wider production use. QR generation uses qrcode 8.2. Neither library sends camera frames to a server.
 

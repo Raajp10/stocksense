@@ -185,6 +185,14 @@ def product_edit(ident=None):
             import re
             if not re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", values["sku"]):
                 raise DomainError("SKU may contain letters, numbers, dots, underscores and hyphens.")
+            from .services.scan import clean_barcode
+            values["barcode"] = clean_barcode(request.form.get("barcode"))
+            # One barcode = one product in a store (archived products included, so restoring is safe).
+            owner_of_code = values["barcode"] and db.session.scalar(select(Product).where(Product.store_id == sid(),
+                Product.barcode == values["barcode"], Product.id != (product.id if product else -1)))
+            if owner_of_code:
+                raise DomainError(f"Another product already uses this barcode: {owner_of_code.name} ({owner_of_code.sku})"
+                                  + (" — it is archived; restore it or clear its barcode first." if owner_of_code.archived else "."))
             if not product:
                 opening = whole(request.form.get("opening_quantity", "0"))
                 location_id = whole(request.form.get("location_id"), 1) if opening else None

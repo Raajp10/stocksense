@@ -84,6 +84,12 @@ The default **Receive & import** flow is now **upload → check items → add st
 
 Recognition supports common tabular and receipt layouts; it is not a guarantee that every unfamiliar layout, handwriting, currency or case-size convention is understood. Up to 10 MB, 5 PDF pages and 100 item lines per import. Non-USD costs require explicit conversion to the store's USD unit costs before confirmation. Supplier-reference and exact-document checks prevent common duplicate imports. Existing catalog prices/costs are retained; receipt costs stay on the document/order. An owner can explicitly update supplier contact details.
 
+## Barcodes and QR labels
+
+**Scan & record** reads StockSense QR labels and manufacturer barcodes: EAN-13, EAN-8, UPC-A, UPC-E, Code 128, Code 39 and ITF. It uses the browser's native BarcodeDetector when available (Chrome on Android, Safari 17+) and the bundled ZXing decoder otherwise; frames never leave the device. A 1-D barcode must read the same twice in a row before it is accepted.
+
+Link a barcode to a product with **Edit product → Barcode** (scan it with a USB/Bluetooth scanner or type it). UPC-A and EAN-13 forms of the same number match each other, check digits are verified, and one barcode belongs to one product. Scanning an unlinked barcode tells you to add it; a barcode on an archived product says so. The camera needs HTTPS or localhost.
+
 ## Request a stock review
 
 Open **Stock reviews**, select many products (optionally filtered by category), choose locations, assign a team member and set a purpose/due date. Every selected product/location pair becomes a count row, including zero-stock positions. Staff can save progress and submit the complete sheet; expected quantities are hidden by default. Owners see baseline, counted quantity, variance and current stock, then approve all corrections together or request a manual recount. An untouched sheet can refresh its baseline when physical counting starts. Movements after that baseline require a recount before approval. Review activity and previous observations are retained. Sheet CSV and print actions are included. Owners can cancel an unneeded open request without changing stock. Archived catalog records have owner-only Restore actions, and active count sheets must be resolved before their products or locations can be archived.
@@ -127,7 +133,7 @@ SQLite and uploads live in ignored `instance/` locally. Set `DATABASE_URL` for P
 
 ## Scope and limitations
 
-One store per user, whole-number units, custom product-type QR codes, full order receipts, no payments, fractional weights, returns, recipes, lot/expiry automation, supplier API or manufacturer barcode lookup. Recorded sales can understate demand during stockouts. The formula is deterministic arithmetic, not learned forecasting. A new token for the same physical delivery cannot always be detected as a duplicate. Ask StockSense provides optional model-assisted read-only Q&A. Supplier email and PDF purchase orders remain future work.
+One store per user, whole-number units, custom product-type QR codes, full order receipts, no payments, fractional weights, returns, recipes, lot/expiry automation, supplier API or online manufacturer barcode database (barcodes are linked to products by the owner). Recorded sales can understate demand during stockouts. The formula is deterministic arithmetic, not learned forecasting. A new token for the same physical delivery cannot always be detected as a duplicate. Ask StockSense provides optional model-assisted read-only Q&A. Supplier email and PDF purchase orders remain future work.
 
 Course deliverables include an executable application, public repository, a PDF report of at least 20 pages, and an in-class demonstration on December 9. Submission is December 13 by 11:59 p.m.; confirm the LMS timezone and demonstration timing. See [report](docs/StockSense_Report.pdf) and [AI disclosure](docs/ai-usage.md).
 

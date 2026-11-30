@@ -11,7 +11,7 @@ StockMovement is the append-only ledger. Both are always written together
 from datetime import datetime, timezone
 from uuid import uuid4
 from flask_login import UserMixin
-from sqlalchemy import CheckConstraint, UniqueConstraint, ForeignKeyConstraint
+from sqlalchemy import CheckConstraint, UniqueConstraint, ForeignKeyConstraint, Index
 from .extensions import db
 
 
@@ -75,6 +75,7 @@ class Product(Scoped, db.Model):
     description = db.Column(db.String(1000), nullable=False, default="")
     image_key = db.Column(db.String(100))
     qr_token = db.Column(db.String(32), nullable=False, unique=True, default=token)
+    barcode = db.Column(db.String(32))  # Manufacturer UPC/EAN/Code128 printed on the item.
     category = db.Column(db.String(60), nullable=False, default="General")
     unit = db.Column(db.String(30), nullable=False, default="unit")
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
@@ -85,6 +86,7 @@ class Product(Scoped, db.Model):
     supplier = db.relationship("Supplier", foreign_keys="[Product.store_id, Product.supplier_id]", viewonly=True)
     __table_args__ = (
         UniqueConstraint("store_id", "id"), UniqueConstraint("store_id", "sku"),
+        Index("uq_product_store_barcode", "store_id", "barcode", unique=True),
         ForeignKeyConstraint(["store_id", "supplier_id"], ["supplier.store_id", "supplier.id"]),
         CheckConstraint("cost_cents >= 0 AND price_cents >= 0 AND reorder_level >= 0"),
     )
