@@ -95,10 +95,14 @@ ollama serve               # leave this running
 
 Then set `ASK_PROVIDER=ollama` in `.env` and restart the app. For Gemini, set `ASK_PROVIDER=gemini` and `GEMINI_API_KEY=your-key`. If the model fails, the app falls back to the built-in interpreter automatically and shows a notice.
 
+## 5b. Bill scanning models
+
+Bill photos are read offline by PP-OCRv6 small, with PP-OCRv4 as a backup when a bill doesn't add up. Change this with `BILL_OCR_ENGINE` in `.env` (`auto` is the default; `ppocrv6` and `ppocrv4` use one model). The benchmark is in `docs/bill-ocr-benchmark.md`.
+
 ## 6. Run the tests
 
 ```sh
-uv run pytest --ignore=tests/e2e -q        # 126 unit / service / HTTP tests
+uv run pytest --ignore=tests/e2e -q        # unit / service / HTTP tests
 uv run playwright install chromium         # one time
 uv run pytest tests/e2e -q                 # 16 real-browser tests
 uv run flask --app app reconcile           # stock balances = ledger?
