@@ -86,17 +86,37 @@ def match_suggestions(store_id, data):
     return data
 
 
-def create_import(actor, text, source_name, source_key=None):
-    """Create a draft import from extracted text; rejects an exact duplicate document already imported."""
+def file_digest(content):
+    """Fingerprint of an uploaded file's exact bytes (same photo/PDF -> same digest)."""
+    return hashlib.sha256(content).hexdigest()
+
+
+def find_duplicate(actor, digests):
+    """Return an earlier import with any of these fingerprints, or None.
+
+    Staff may only reopen their own uploads; a duplicate of someone else's bill is refused
+    so nobody can receive the same delivery twice."""
+    existing=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==actor.store_id,
+        DocumentImport.source_hash.in_([d for d in digests if d])))
+    if existing and actor.role!='owner' and existing.created_by!=actor.id:
+        raise DomainError('This bill is already in the store document tray. Ask the owner to check it; no stock was added.')
+    return existing
+
+
+def create_import(actor, text, source_name, source_key=None, content_digest=None):
+    """Create a draft import from extracted text; rejects a duplicate document already imported.
+
+    Uploads are matched by the file's bytes (content_digest), which stays the same even when Gemini
+    reads the same photo slightly differently each time; pasted text is matched by its normalized text.
+    Older imports stored a text digest, so both are checked."""
     try:
         actor=lock_store(actor)
         if not text.strip() or len(text)>100_000:
             raise DomainError('No readable text found. Try a sharper photo, text PDF, or paste the email content.')
-        digest=hashlib.sha256(re.sub(r'\s+',' ',text).strip().encode()).hexdigest()
-        existing=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==actor.store_id,DocumentImport.source_hash==digest))
+        text_digest=hashlib.sha256(re.sub(r'\s+',' ',text).strip().encode()).hexdigest()
+        digest=content_digest or text_digest
+        existing=find_duplicate(actor,[content_digest,text_digest])
         if existing:
-            if actor.role!='owner' and existing.created_by!=actor.id:
-                raise DomainError('This bill is already in the store document tray. Ask the owner to check it; no stock was added.')
             db.session.commit();return existing,False
         data=match_suggestions(actor.store_id,parse_text(text))
         draft=DocumentImport(store_id=actor.store_id,source_name=source_name[:200],source_hash=digest,

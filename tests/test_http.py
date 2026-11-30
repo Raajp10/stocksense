@@ -156,3 +156,12 @@ def test_inventory_csv_retains_zero_stock_products(signed_in):
     response=signed_in.get('/exports/inventory.csv')
     records=list(csv.DictReader(StringIO(response.data.decode())))
     assert any(r['SKU']=='EMPTY' and r['Quantity']=='0' for r in records)
+
+
+def test_action_preselects_the_likely_location(signed_in):
+    # Fixture: Oat milk has 3 on shelf A-02 (id 1) and 5 in backroom B-04 (id 2).
+    import re
+    selected = lambda html: re.search(r'name="location_id".*?<option value="(\d+)" selected', html, re.S)
+    assert selected(signed_in.get('/inventory/sale?product_id=1').get_data(as_text=True)).group(1) == '1'
+    assert selected(signed_in.get('/inventory/transfer?product_id=1').get_data(as_text=True)).group(1) == '2'
+    assert selected(signed_in.get('/inventory/receipt?product_id=1').get_data(as_text=True)).group(1) == '2'

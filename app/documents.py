@@ -14,7 +14,7 @@ from .models import DocumentImport,Product,Supplier,Location,PurchaseOrder
 from .routes import owner_required,rows,find,fail
 from .services.common import DomainError,whole
 from .services.document_reader import extract_document,MAX_BYTES
-from .services.documents import create_import,save_review,create_document_order,receipt_movements
+from .services.documents import create_import,save_review,create_document_order,receipt_movements,file_digest,find_duplicate
 from .services.inventory import execute,quantity
 from .services.document_checks import inspect_document
 
@@ -38,6 +38,13 @@ def index():
             upload=request.files.get('document')
             if upload and upload.filename:
                 content=upload.read(MAX_BYTES+1)
+                digest=file_digest(content)
+                # Same file uploaded again: reopen the saved review without re-reading it
+                # (a re-read could use a Gemini call and could read slightly differently).
+                existing=find_duplicate(current_user,[digest])
+                if existing:
+                    flash('This document already exists. Opened its saved review; no stock was added.','success')
+                    return redirect(url_for('imports.review',ident=existing.id))
                 text=extract_document(content,upload.filename)
                 name=Path(upload.filename).name
                 key=uuid4().hex+'.bin'
@@ -51,9 +58,10 @@ def index():
                         else: (directory/key).write_bytes(content)
                 except OSError: (directory/key).write_bytes(content)
             else:
+                digest=None
                 text=request.form.get('source_text','')
                 name='Pasted email / document'
-            draft,created=create_import(current_user,text,name,key)
+            draft,created=create_import(current_user,text,name,key,digest)
             if not created and key:
                 (Path(current_app.config['UPLOAD_DIR'])/'documents'/key).unlink(missing_ok=True)
             flash('Document read. Check the suggested details below.' if created else 'This document already exists. Opened its saved review; no stock was added.','success')

@@ -97,3 +97,29 @@ def test_quota_outage_or_bad_reply_keeps_local_reading(gemini_on, monkeypatch, f
     monkeypatch.setattr(local_ocr, 'read_image', lambda image, name=None: DocumentText(UNBALANCED, {}))
     text = ocr_image(Image.new('RGB', (10, 10)))
     assert 'Chocolate Powder' in text and 'gemini_error' in text.extraction and 'gemini' not in text.extraction['engines_tried']
+
+
+def test_same_photo_uploaded_twice_is_one_draft_and_one_gemini_call(app, signed_in, monkeypatch):
+    # Regression: drafts were de-duplicated by extracted text, but Gemini can read the same photo
+    # slightly differently each time -> the same bill could create two drafts (and be received twice).
+    from io import BytesIO
+    from app.extensions import db
+    from app.models import DocumentImport
+    app.config.update(BILL_GEMINI='always', GEMINI_API_KEY='test-private-key')
+    second = json.loads(json.dumps(ARGS)); second['lines'][0]['name'] = 'Chocolate powder 1kg'
+    replies = [reply(ARGS), reply(second)]
+    calls = []
+    monkeypatch.setattr(gemini_bill, 'post_json', lambda *a, **k: calls.append(1) or replies.pop(0))
+    buffer = BytesIO(); Image.new('RGB', (800, 1000), 'white').save(buffer, 'PNG')
+    first = signed_in.post('/imports', data={'document': (BytesIO(buffer.getvalue()), 'bill.png')}, content_type='multipart/form-data')
+    again = signed_in.post('/imports', data={'document': (BytesIO(buffer.getvalue()), 'bill.png')}, content_type='multipart/form-data', follow_redirects=True)
+    assert first.status_code == 302 and 'already exists' in again.get_data(as_text=True)
+    assert len(calls) == 1
+    with app.app_context():
+        assert db.session.query(DocumentImport).count() == 1
+
+
+def test_empty_upload_says_empty_not_too_large(signed_in):
+    from io import BytesIO
+    page = signed_in.post('/imports', data={'document': (BytesIO(b''), 'bill.jpg')}, content_type='multipart/form-data')
+    assert 'That file is empty' in page.get_data(as_text=True)

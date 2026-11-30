@@ -70,7 +70,8 @@ document.querySelectorAll('[data-selection-form]').forEach(form=>{
  const update=()=>{
    const products=form.querySelectorAll('input[name="product_ids"]:checked').length;
    const locations=form.querySelectorAll('input[name="location_ids"]:checked').length;
-   summary.textContent=products+' products × '+locations+' locations = '+products*locations+' count rows';
+   const plural=(n,word)=>n+' '+word+(n===1?'':'s');
+   summary.textContent=plural(products,'product')+' × '+plural(locations,'location')+' = '+plural(products*locations,'count row');
  };
  const filter=()=>{
    const term=search.value.toLowerCase().trim();

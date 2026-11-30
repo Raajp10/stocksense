@@ -87,7 +87,9 @@ def ocr_image(image):
 
 def extract_document(data, filename):
     """Turn uploaded bytes (PDF, image, CSV, .eml, HTML or text) into plain text for parsing. Max 10 MB / 5 PDF pages."""
-    if not data or len(data)>MAX_BYTES:
+    if not data:
+        raise DomainError('That file is empty. Choose the bill photo or PDF again.')
+    if len(data)>MAX_BYTES:
         raise DomainError('Choose a document no larger than 10 MB.')
     extension=Path(filename).suffix.lower()
     if data.startswith(b'%PDF'):

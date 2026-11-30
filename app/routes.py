@@ -64,6 +64,12 @@ def rows(model, active=True):
     return db.session.scalars(query.order_by(model.id)).all()
 
 
+def stock_map():
+    """{(product_id, location_id): units} for the whole store in a single query."""
+    return {(p, l): q for p, l, q in db.session.execute(select(StockBalance.product_id, StockBalance.location_id,
+        StockBalance.quantity).where(StockBalance.store_id == sid(), StockBalance.quantity != 0))}
+
+
 def text_field(name, maxlen=100, required=True):
     """Read and validate a required/optional text field from the submitted form."""
     value = request.form.get(name, "").strip()
@@ -391,10 +397,11 @@ def locations():
     """Stock locations page: search locations and see what each holds."""
     term=request.args.get("q","").lower().strip()[:100]
     locs=[l for l in rows(Location) if term in " ".join([l.code,l.name,l.area,l.aisle,l.shelf,l.bin]).lower()]
+    stock=stock_map()  # one query instead of one per product x location
     balances=[]
     for loc in locs:
         for p in rows(Product):
-            qty=quantity(sid(),p.id,loc.id)
+            qty=stock.get((p.id,loc.id),0)
             if qty:
                 balances.append((loc,p,qty))
     return render_template("locations.html",locations=locs,balances=balances)
@@ -465,8 +472,23 @@ def action(kind):
                 changes=changes,token=request.form.get("token"),total=quantity(sid(),product.id))
         except (DomainError,IntegrityError,OperationalError) as exc:
             fail(exc)
-    return render_template("action.html",kind=kind,product=product,products=rows(Product),locations=rows(Location),
-        balances={l.id:quantity(sid(),product.id,l.id) for l in rows(Location)} if product else {},token=request.form.get("token") or uuid4().hex)
+    locs=rows(Location)
+    balances={l.id:quantity(sid(),product.id,l.id) for l in locs} if product else {}
+    return render_template("action.html",kind=kind,product=product,products=rows(Product),locations=locs,
+        balances=balances,suggested_location=suggest_location(kind,locs,balances),token=request.form.get("token") or uuid4().hex)
+
+
+def suggest_location(kind,locs,balances):
+    """Preselect the likely location so a sale is scan -> quantity -> confirm.
+
+    Sales come from the shelf holding the most units; transfers from the fullest backroom;
+    receipts go to the first backroom. Returns "" (no preselection) when nothing fits."""
+    preferred={"sale":"shelf","transfer":"backroom","receipt":"backroom"}[kind]
+    if kind=="receipt":
+        return next((str(l.id) for l in locs if l.kind==preferred),"")
+    stocked=[l for l in locs if balances.get(l.id,0)>0]
+    best=max(stocked,key=lambda l:(l.kind==preferred,balances[l.id]),default=None)
+    return str(best.id) if best else ""
 
 
 @inventory.route("/refills",methods=["GET","POST"])
@@ -643,11 +665,11 @@ def csv_response(name,columns,data):
 def export(kind):
     """Owner CSV exports: inventory, sales or reorder list."""
     if kind=="inventory":
-        data=[]
+        data=[];stock=stock_map();locs=rows(Location,False)
         for p in rows(Product,False):
             has_stock=False
-            for l in rows(Location,False):
-                q=quantity(sid(),p.id,l.id)
+            for l in locs:
+                q=stock.get((p.id,l.id),0)
                 if q:
                     has_stock=True
                     data.append([p.sku,p.name,p.unit,l.code,q,p.cost_cents,p.price_cents,q*p.cost_cents])
