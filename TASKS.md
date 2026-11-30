@@ -35,3 +35,4 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] README now has explicit Problem, Technologies and Prerequisites sections.
 - [x] 142 tests pass (126 SQLite, 126 PostgreSQL, 16 browser); fresh-install check passed; report rebuilt (25 pages) with current evidence and AI disclosure.
 - [x] Bill OCR upgrade: benchmarked 6 engine setups; PP-OCRv6 small + PP-OCRv4 fallback (BILL_OCR_ENGINE); parser fixes; 166 tests pass. See docs/bill-ocr-benchmark.md.
+- [x] Optional free Google Gemini (gemini-3.5-flash-lite) bill reader fallback (BILL_GEMINI) + scripts/check_gemini.py live check; 179 tests pass. Live Gemini call still needs Raaj's free key.

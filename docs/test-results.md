@@ -4,14 +4,15 @@ Latest full run, after the bill OCR upgrade (PP-OCRv6 + PP-OCRv4 fallback, parse
 
 | Command / check | Actual result | Evidence |
 |---|---|---|
-| `TZ=UTC uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-sqlite.xml` | 150 passed | `evidence-sqlite.xml` |
-| `TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-postgres.xml` | 150 passed | `evidence-postgres.xml` |
+| `TZ=UTC uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-sqlite.xml` | 163 passed | `evidence-sqlite.xml` |
+| `TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-postgres.xml` | 163 passed | `evidence-postgres.xml` |
 | `uv run pytest tests/e2e -q --junitxml=docs/evidence-browser.xml` | 16 passed | `evidence-browser.xml` |
-| `TZ=UTC uv run pytest -q --junitxml=docs/evidence-mvp.xml` | 166 passed (150 service/HTTP/config/OCR + 16 browser) | `evidence-mvp.xml` |
+| `TZ=UTC uv run pytest -q --junitxml=docs/evidence-mvp.xml` | 179 passed (163 service/HTTP/config/OCR/Gemini + 16 browser) | `evidence-mvp.xml` |
 | `uv run python scripts/fresh_install_check.py` | Passed: fresh launcher, credentials, migration, seed, reconcile, two-worker Gunicorn login | Isolated temporary directory |
 | `./HOW_TO_RUN/fresh_demo.sh --check` | Passed: new dated demo database; Oat milk 84 sold / 14 days, target 30, stock 8, suggestion 22 | Matches proposal example |
 | Bill OCR benchmark (6 engine setups, 63 synthetic bills + 40 real SROIE receipts) | Default auto mode: 99.1% line items exact (was 71.8%), 92.1% bills fully correct, real-receipt totals 62.5% (was 22.5%) | `docs/bill-ocr-benchmark.md`, `benchmarks/bill_ocr/results/` |
 | Hosted GitHub Actions before this update | Passed (Ask StockSense release `417e552`) | https://github.com/Raajp10/stocksense/actions/runs/45250542305 |
+| Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
 | Physical camera on actual demo device | Not run | Requires Raaj's device rehearsal |
 
 The sections below are the historical record of earlier releases.
@@ -35,6 +36,7 @@ Environment: macOS x86_64, CPython 3.12.14, locked Python dependencies, SQLite a
 | `uv run python scripts/fresh_install_check.py` | Passed: fresh locked install, empty migration, seed, reconcile, two-worker Gunicorn health/login | Executed in an isolated temporary directory |
 | Hosted GitHub Actions | Passed for initial published implementation (`e189fb5`): SQLite, PostgreSQL, browser, migration/seed/reconcile | https://github.com/Raajp10/stocksense/actions/runs/40745866259 |
 | Render deployment and photo persistence after redeploy | Deferred beyond requested local prototype MVP | Prepared Blueprint retained |
+| Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
 | Physical camera on actual demo device | Not run | Requires Raaj's device/lighting/permission rehearsal |
 
 ## What the automated cases prove
