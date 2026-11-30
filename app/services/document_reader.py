@@ -40,26 +40,48 @@ class PlainHTML(HTMLParser):
 
 
 def ocr_image(image):
-    """Run local OCR on a PIL image, trying each configured model until the bill adds up.
+    """Read a bill photo, trying readers until the bill adds up, and keep the best reading.
 
-    Default (BILL_OCR_ENGINE=auto): PP-OCRv6 first; if its reading does not balance
-    (qty x cost and totals), PP-OCRv4 reads it too and the better reading is kept.
+    Local and offline by default (BILL_OCR_ENGINE=auto): PP-OCRv6 first, then PP-OCRv4
+    if the bill does not balance. Optional free Google Gemini (BILL_GEMINI): 'fallback'
+    asks Gemini only when local models cannot balance the bill; 'always' asks it first.
     """
     from .local_ocr import read_image,engine_order,DocumentText
-    readings=[];tried=[]
-    for name in engine_order():
-        text=read_image(image,name);tried.append(name)
+    from . import gemini_bill
+    readings=[];tried=[];notes={}
+
+    def consider(name,read):
+        try:
+            text=read()
+        except Exception as exc:
+            if name!='gemini': raise
+            notes['gemini_error']=str(exc)[:200];return False
+        tried.append(name)
         data=parse_text(text)
         complete=sum(bool(l['quantity'] and l['cost']) for l in data['lines'])
         readings.append(((data['validation']['balanced'],complete,bool(data['metadata']['total']),-len(data['validation']['errors'])),text,data))
-        if data['validation']['balanced']: break
+        return data['validation']['balanced']
+
+    def gemini():
+        text,label=gemini_bill.read_bill(image)
+        return DocumentText(text,{'engine':label,'cloud':True})
+
+    gemini_mode=gemini_bill.mode()
+    done=gemini_mode=='always' and consider('gemini',gemini)
+    for name in ([] if done else engine_order()):
+        if consider(name,lambda name=name:read_image(image,name)): break
+    else:
+        if gemini_mode=='fallback' and not done and not any(r[0][0] for r in readings):
+            consider('gemini',gemini)
+    if not readings:
+        consider(engine_order()[0],lambda:read_image(image,engine_order()[0]))
     readings.sort(key=lambda r:r[0],reverse=True)
     score,text,data=readings[0]
     if not data['metadata']['total']:
-        # Keep the reading with the best item rows, but borrow a total another model read clearly.
+        # Keep the reading with the best item rows, but borrow a total another reader found clearly.
         other=next((d['metadata']['total'] for _,_,d in readings[1:] if d['metadata']['total']),'')
         if other: text=DocumentText(str(text)+'\nTotal: '+other,dict(text.extraction,total_from_second_model=True))
-    text.extraction['engines_tried']=tried
+    text.extraction.update(notes,engines_tried=tried)
     return text
 
 

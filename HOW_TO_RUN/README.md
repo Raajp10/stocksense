@@ -83,21 +83,33 @@ The reorder numbers use the **last 14 completed days** of sales. A database seed
 
 This creates a new database `instance/demo-YYYY-MM-DD.db` seeded for today. Your normal database is **not touched**. Then follow `docs/demo-script.md`. Oat milk shows 84 sold in 14 days, 6/day, target 30, stock 8 → **order 22**, the same example as the proposal slide.
 
-## 5. Optional: Ask StockSense with AI
+## 5. Optional: free Google Gemini AI (Ask StockSense + bill reading)
 
-Ask StockSense works **without any AI** by default (`ASK_PROVIDER=builtin` in `.env`). To use a local AI model:
+Everything works without AI. To turn on Google's **free** Gemini model (`gemini-3.5-flash-lite`):
 
-```sh
-brew install ollama        # or download it from ollama.com
-ollama pull llama3.2
-ollama serve               # leave this running
-```
+1. Get a free API key at https://aistudio.google.com/apikey (sign in with a Google account; no credit card needed for the free tier).
+2. Open `.env` and set:
+   ```
+   GEMINI_API_KEY=your-key-here
+   ASK_PROVIDER=gemini        # Ask StockSense understands any wording
+   BILL_GEMINI=fallback       # Gemini reads a bill only when the local models can't make it add up
+   ```
+3. Check that it works (this makes 2 real calls):
+   ```sh
+   uv run python scripts/check_gemini.py
+   ```
+   You should see `PASS Ask StockSense` and `PASS Bill reader`.
+4. Restart the app.
 
-Then set `ASK_PROVIDER=ollama` in `.env` and restart the app. For Gemini, set `ASK_PROVIDER=gemini` and `GEMINI_API_KEY=your-key`. If the model fails, the app falls back to the built-in interpreter automatically and shows a notice.
+Notes:
+- The free tier has per-minute and per-day limits. If you hit one (error 429), the app falls back to its built-in/local readers automatically and keeps working.
+- On Google's free tier, what you send (questions, and bill photos with `BILL_GEMINI` on) may be used to improve Google's products. Store data such as stock and sales is **never** sent; Ask only sends the question. Use `BILL_GEMINI=off` (the default) to keep bill photos on your computer.
+- `BILL_GEMINI=always` sends every bill to Gemini first. `fallback` is recommended.
+- A local alternative is Ollama: `ollama pull llama3.2`, then set `ASK_PROVIDER=ollama`.
 
 ## 5b. Bill scanning models
 
-Bill photos are read offline by PP-OCRv6 small, with PP-OCRv4 as a backup when a bill doesn't add up. Change this with `BILL_OCR_ENGINE` in `.env` (`auto` is the default; `ppocrv6` and `ppocrv4` use one model). The benchmark is in `docs/bill-ocr-benchmark.md`.
+Bill photos are read offline by PP-OCRv6 small, with PP-OCRv4 as a backup when a bill doesn't add up, and free Gemini as an optional last resort (section 5). Change this with `BILL_OCR_ENGINE` in `.env` (`auto` is the default; `ppocrv6` and `ppocrv4` use one model). The benchmark is in `docs/bill-ocr-benchmark.md`.
 
 ## 6. Run the tests
 

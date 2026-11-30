@@ -69,4 +69,6 @@ The synthetic bills have exact answers but are generated, and the real-receipt s
 - `ppocrv6`: v6 only, a little faster.
 - `ppocrv4`: the original model only.
 
+Optional cloud reader: `BILL_GEMINI=fallback` (with a free `GEMINI_API_KEY`) asks Google's free `gemini-3.5-flash-lite` only when both local models fail to balance a bill. It could not be benchmarked here because Google's API was blocked from the test environment; run `scripts/check_gemini.py` to verify it with your key.
+
 Reproduce the benchmark with the scripts in `benchmarks/bill_ocr/`.
