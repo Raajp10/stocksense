@@ -33,7 +33,7 @@ echo
 echo "  Keep this window open during the demo. Press Ctrl+C to stop."
 echo "=============================================="
 (
-  for _ in $(seq 1 60); do curl -fs "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break; sleep 1; done
+  for _ in $(seq 1 180); do curl -fs "http://127.0.0.1:${PORT}/health" >/dev/null 2>&1 && break; sleep 1; done
   open -a "Google Chrome" "http://127.0.0.1:${PORT}/login" 2>/dev/null || open "http://127.0.0.1:${PORT}/login"
   open DEMO/bills
 ) &
