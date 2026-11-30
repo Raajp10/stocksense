@@ -37,6 +37,22 @@ def bounded(value, limit, label, required=True):
     return value
 
 
+SIZE_TOKEN=re.compile(r'^(?:\d+(?:[.,]\d+)?(?:l|ml|kg|g|oz|lb|lbs|pk|pack|ct)?|[il1]l|x\d+)$')
+
+
+def name_key(name):
+    """Comparable product name: lower case, no punctuation, no size words (1L, 400g, IL = OCR for 1L), no plural s."""
+    words=re.sub(r'[^a-z0-9. ]',' ',name.casefold()).split()
+    words=[w.rstrip('.') for w in words if not SIZE_TOKEN.match(w.rstrip('.'))]
+    return ' '.join(w[:-1] if len(w)>3 and w.endswith('s') and not w.endswith('ss') else w for w in words)
+
+
+def name_sizes(name):
+    """Size words printed in a name ("1l", "400g", "12"); OCR "IL" counts as "1l"."""
+    words=re.sub(r'[^a-z0-9. ]',' ',name.casefold()).split()
+    return {('1l' if w in ('il','ll') else w) for w in (w.rstrip('.') for w in words) if SIZE_TOKEN.match(w)}
+
+
 def match_suggestions(store_id, data):
     """Suggest an existing supplier and products for each extracted line (by name/SKU match)."""
     products=db.session.scalars(select(Product).where(Product.store_id==store_id,Product.archived.is_(False))).all()
@@ -48,9 +64,17 @@ def match_suggestions(store_id, data):
             data['supplier_id']=str(supplier.id);break
     for line in data['lines']:
         matched=next((p for p in products if (line['sku'] and p.sku.casefold()==line['sku'].casefold()) or p.name.casefold()==line['name'].casefold()),None)
+        loose=False
+        if not matched and name_key(line['name']):
+            # One product with the same name apart from size words / OCR slips ("Oat Milk 1L" = "Oat milk").
+            sizes=name_sizes(line['name'])
+            same=[p for p in products if name_key(p.name)==name_key(line['name'])
+                  and not (sizes and name_sizes(p.name) and sizes!=name_sizes(p.name))]  # 12 oz cups is not 16 oz cups
+            if len(same)==1: matched,loose=same[0],True
         if matched:
             line['product_id']=str(matched.id)
-            line['match']='Matched SKU/name — confirm it is the same stock unit.'
+            line['match']=(f'Matched “{matched.name}” by name (size words ignored) — confirm it is the same stock unit.' if loose
+                           else 'Matched SKU/name — confirm it is the same stock unit.')
         else:
             likely=max(products,key=lambda p:SequenceMatcher(None,p.name.casefold(),line['name'].casefold()).ratio(),default=None)
             line['match']=f'Possible match: {likely.name}. Select it if correct.' if likely and SequenceMatcher(None,likely.name.casefold(),line['name'].casefold()).ratio()>.65 else 'New product — review name, SKU, category and selling price.'

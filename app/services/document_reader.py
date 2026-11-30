@@ -40,9 +40,49 @@ class PlainHTML(HTMLParser):
 
 
 def ocr_image(image):
-    """Run local OCR on a PIL image (lazy import so the OCR model loads only when needed)."""
-    from .local_ocr import read_image
-    return read_image(image)
+    """Read a bill photo, trying readers until the bill adds up, and keep the best reading.
+
+    Local and offline by default (BILL_OCR_ENGINE=auto): PP-OCRv6 first, then PP-OCRv4
+    if the bill does not balance. Optional free Google Gemini (BILL_GEMINI): 'fallback'
+    asks Gemini only when local models cannot balance the bill; 'always' asks it first.
+    """
+    from .local_ocr import read_image,engine_order,DocumentText
+    from . import gemini_bill
+    readings=[];tried=[];notes={}
+
+    def consider(name,read):
+        try:
+            text=read()
+        except Exception as exc:
+            if name!='gemini': raise
+            notes['gemini_error']=str(exc)[:200];return False
+        tried.append(name)
+        data=parse_text(text)
+        complete=sum(bool(l['quantity'] and l['cost']) for l in data['lines'])
+        readings.append(((data['validation']['balanced'],complete,bool(data['metadata']['total']),-len(data['validation']['errors'])),text,data))
+        return data['validation']['balanced']
+
+    def gemini():
+        text,label=gemini_bill.read_bill(image)
+        return DocumentText(text,{'engine':label,'cloud':True})
+
+    gemini_mode=gemini_bill.mode()
+    done=gemini_mode=='always' and consider('gemini',gemini)
+    for name in ([] if done else engine_order()):
+        if consider(name,lambda name=name:read_image(image,name)): break
+    else:
+        if gemini_mode=='fallback' and not done and not any(r[0][0] for r in readings):
+            consider('gemini',gemini)
+    if not readings:
+        consider(engine_order()[0],lambda:read_image(image,engine_order()[0]))
+    readings.sort(key=lambda r:r[0],reverse=True)
+    score,text,data=readings[0]
+    if not data['metadata']['total']:
+        # Keep the reading with the best item rows, but borrow a total another reader found clearly.
+        other=next((d['metadata']['total'] for _,_,d in readings[1:] if d['metadata']['total']),'')
+        if other: text=DocumentText(str(text)+'\nTotal: '+other,dict(text.extraction,total_from_second_model=True))
+    text.extraction.update(notes,engines_tried=tried)
+    return text
 
 
 def extract_document(data, filename):
@@ -138,6 +178,48 @@ def line_item(name,qty='',cost='',sku='',warning=''):
         category=suggested_category(name),unit='unit',price='',product_id='',location_id='',warning=warning)
 
 
+TOTAL_SKIP=re.compile(r'excl|item|qty|quantity|tender|saving|discount|sub\s*tota|before|tax\b|gst\s*$',re.I)
+
+
+def receipt_total(lines):
+    """Find a receipt total when it is not a plain "Total: 12.00" line.
+
+    Handles labels such as "Total Amt Rounded", "Nett Total", "Total Amount Payable",
+    "Total Incl. GST" and tab-separated cells. Rounded/payable/nett/grand totals win,
+    then GST-inclusive totals, then plain totals; the last one on the bill is used.
+    """
+    best=(0,'')
+    for raw in lines:
+        line=raw.replace('\t',' ')
+        found=re.findall(MONEY,line)
+        if not found: continue
+        label=line[:line.rfind(found[-1])]
+        if not re.search(r'total|amount due|balance due|payable',label,re.I) or TOTAL_SKIP.search(label): continue
+        if len(re.findall(MONEY,label))>0 and not re.search(r'@\s*\d',label): continue
+        rank=3 if re.search(r'round|payable|nett|net\b|grand|due',label,re.I) else 2 if re.search(r'incl',label,re.I) else 1
+        if rank>=best[0]: best=(rank,amount(found[-1]))
+    return best[1]
+
+
+def standalone_total(lines,items_cents,extra_cents):
+    """Handwritten bills sometimes lose the word "Total": accept a lone amount equal to items + tax/shipping."""
+    for raw in reversed(lines):
+        if re.fullmatch(r'\$?\s*'+MONEY,raw.strip()):
+            value=amount(raw.strip().lstrip('$').strip())
+            if value and int(Decimal(value)*100) in (items_cents,items_cents+extra_cents) and items_cents:
+                return value
+    return ''
+
+
+def summary_label(name):
+    """True for OCR noise or a misread Total/Tax label ("AX", "T0+01", "Totai") that must not become a product."""
+    from difflib import SequenceMatcher
+    if not re.search(r'[A-Za-z]{2}',name): return True
+    letters=re.sub(r'[^a-z]','',name.lower())
+    if len(letters)<=5 and re.search(r'[+=~^|\\]',name): return True
+    return len(letters)<=5 and (SequenceMatcher(None,letters,'total').ratio()>=.75 or SequenceMatcher(None,letters,'tax').ratio()>=.8)
+
+
 def parse_text(text):
     """Parse extracted text into metadata (supplier, reference, totals...) and item lines (name, qty, unit cost)."""
     extraction=getattr(text,'extraction',{})
@@ -163,12 +245,18 @@ def parse_text(text):
         match=re.search(r'^\d+\s+[\w .,-]+(?:street|st\.?|road|rd\.?|avenue|ave\.?|drive|dr\.?|blvd|lane|ln\.?)\b[^\n]*',text,re.I|re.M)
         if match: metadata['address']=match.group(0)[:500]
     for key,labels in [('subtotal','subtotal|sub total'),('tax','tax|sales tax|vat'),('shipping','shipping|delivery|delivery fee'),('discount','discount'),('total','grand total|amount due|total due|total')]:
-        matches=re.findall(r'^\s*(?:'+labels+r')\s*[:$ ]+('+MONEY+r')\s*$',text,re.I|re.M)
+        # Separators may be spaces, tabs (OCR table cells) or a currency word such as RM/USD.
+        matches=re.findall(r'^\s*(?:'+labels+r')\s*[:$\s]+(?:(?:RM|USD|MYR)\s*[:$\s]*)?('+MONEY+r')\s*$',text,re.I|re.M)
         if matches: metadata[key]=amount(matches[-1])
+    if not metadata['total']:
+        metadata['total']=receipt_total(lines)
     match=re.search(r'\b(USD|CAD|EUR|GBP|INR)\b',text)
     if match: metadata['currency']=match.group(1)
     if not metadata['supplier_name']:
         for line in lines[:8]:
+            # Skip labelled fields ("Phone: ...", "Bill no: ...") and contact/number lines; a store name is plain text.
+            if re.match(r'^[A-Za-z][A-Za-z .#]{0,20}:',line) or re.search(r'\b(?:tel|phone|fax)\b|\d{3}[ .-]\d{3,4}',line,re.I):
+                continue
             if not re.search(r'@|invoice|receipt|order|date|qty|quantity|description|^\d|^subject:|^email:|\d[.,]\d{2}\b|^(?:sub\s*total|total|tax|shipping|delivery|discount)\b',line,re.I) and len(line)<100:
                 metadata['supplier_name']=line;break
     items=[];unparsed=[];header=None;delimiter=None
@@ -203,11 +291,18 @@ def parse_text(text):
         match=re.match(r'^\s*(\d+)\s*[x×]\s+(.+?)\s*(?:@|at)\s*('+MONEY+r')',raw,re.I)
         if match:
             items.append(line_item(match.group(2),match.group(1),match.group(3)));continue
-        match=re.match(r'^(\d+)\s*[x×@]\s*('+MONEY+r')\s*$',raw)
+        # Two-line receipt item: product name on one line, then "2 x 3.50   7.00" (optional line total / tax code).
+        match=re.match(r'^(\d+)(?:\.0+)?\s*([x×@*])?\s*('+MONEY+r')(?:\s+('+MONEY+r'))?(?:\s+[A-Z]{1,2})?\s*$',raw.replace('\t',' '),re.I)
+        if match and not match.group(2):
+            # No "x" was read: only accept when quantity × price equals the printed line total.
+            total=amount(match.group(4) or '');price=amount(match.group(3))
+            if not (total and price and int(match.group(1))*Decimal(price)==Decimal(total)): match=None
         if match and unparsed:
             previous=unparsed[-1]
-            if re.search(r'[A-Za-z]',previous) and not re.match(r'^\d',previous):
-                unparsed.pop();items.append(line_item(previous,match.group(1),match.group(2)));continue
+            # The name line needs letters; it may start with a size such as "24MM TAPE".
+            if re.search(r'[A-Za-z]{2}',previous) and not re.search(MONEY+r'\s*$',previous):
+                unparsed.pop();item=line_item(previous,match.group(1),match.group(3))
+                item['source_total']=amount(match.group(4) or '');items.append(item);continue
         match=re.match(r'^(\d+)\s+(.+?)\s+('+MONEY+r')(?:\s+('+MONEY+r'))?\s*$',raw)
         if match:
             items.append(line_item(match.group(2),match.group(1),match.group(3)));continue
@@ -229,8 +324,15 @@ def parse_text(text):
         raise DomainError('More than 100 product rows were detected. Split this document into smaller lists so no items are omitted.')
     unique=[]
     for item in items:
-        if item['name']: unique.append(item)
+        if not item['name']: continue
+        if summary_label(item['name']):
+            unparsed.append(item['name']);continue
+        unique.append(item)
     from .document_checks import inspect_document
+    if not metadata['total'] and unique:
+        checks=inspect_document(metadata,unique)
+        extra=sum(int(Decimal(metadata[k] or 0)*100)*(-1 if k=='discount' else 1) for k in ('tax','shipping','discount'))
+        metadata['total']=standalone_total(lines,checks['items_cents'],extra)
     return {'validation':inspect_document(metadata,unique),'metadata':metadata,'lines':unique,'unparsed':unparsed[:100],
         'extraction':extraction,
         'warnings':['Recognition is a suggestion. Check every quantity, unit, cost and product match against the original.','Tax, shipping and discount are retained as document details; they are not inventory units.']}
