@@ -14,8 +14,8 @@
 <a class="skip-link" href="#main-content">Skip to main content</a>
 {% if current_user.is_authenticated %}
 <aside class="sidebar">
-  <a class="brand" href="{{url_for('dashboard.index')}}"><span class="brand-mark">S</span> StockSense<span class="brand-caption">A LITTLE CLARITY. EVERY DAY.</span></a>
-  <span class="nav-label">WORKSPACE</span>
+  <a class="brand" href="{{url_for('dashboard.index')}}"><span class="brand-mark">S</span> StockSense<span class="brand-caption">A little clarity, every day</span></a>
+  <span class="nav-label">Workspace</span>
   <nav aria-label="Main navigation">
     {% for endpoint,label,icon in [
       ('dashboard.index','Overview','◈'),('catalog.products','Products','▦'),
@@ -30,7 +30,7 @@
     {% if current_user.role=='owner' %}<a class="{{'active' if request.endpoint=='assistant.ask' else ''}}" href="{{url_for('assistant.ask')}}"><span>✦</span>Ask StockSense</a>{% endif %}
   </nav>
   {% if current_user.role=='owner' %}
-  <span class="nav-label">MANAGE</span>
+  <span class="nav-label">Manage</span>
   <nav aria-label="Management">
     {% for entity,label in [('suppliers','Suppliers'),('locations','Locations'),('staff','Team access')] %}
     <a href="{{url_for('catalog.manage',entity=entity)}}">{{label}}</a>
@@ -45,7 +45,7 @@
 </aside>
 {% endif %}
 <main id="main-content" class="{{'workspace' if current_user.is_authenticated else 'login-main'}}">
-  <div class="topline"><span>{{'YOUR STORE, IN FOCUS' if current_user.is_authenticated else 'SMALL BUSINESS. CLEARER DECISIONS.'}}</span><span class="status-dot">● <span>Inventory workspace</span></span></div>
+  <div class="topline"><span>{% if current_user.is_authenticated %}<strong>{{store_name}}</strong> · {{today_label}}{% else %}Inventory for small cafés and shops{% endif %}</span><span class="status-dot">● <span>Inventory workspace</span></span></div>
   {% with messages=get_flashed_messages(with_categories=true) %}
   {% for category,message in messages %}<div class="alert alert-{{category}}" role="alert">{{message}}</div>{% endfor %}
   {% endwith %}

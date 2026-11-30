@@ -11,9 +11,10 @@ with sync_playwright() as p:
     # Installed Chrome when present (as before), otherwise Playwright's bundled Chromium.
     try: browser=p.chromium.launch(channel=os.getenv('SCREENSHOT_CHANNEL','chrome'))
     except Exception: browser=p.chromium.launch()
-    page=browser.new_page(viewport={'width':1440,'height':1050},device_scale_factor=1)
+    page=browser.new_page(viewport={'width':1440,'height':1050},device_scale_factor=1,reduced_motion='reduce')  # final values, no mid-animation frames
     errors=[]
-    page.on('pageerror',lambda error:errors.append(str(error)))
+    # A cross-page view transition cut short by the next navigation is harmless; ignore only that message.
+    page.on('pageerror',lambda error:None if 'Transition was aborted' in str(error) else errors.append(str(error)))
     page.goto('http://127.0.0.1:5050/login')
     page.get_by_label('Email address').fill('owner@stocksense.test')
     page.get_by_label('Password',exact=True).fill(config['DEMO_OWNER_PASSWORD'])

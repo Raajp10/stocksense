@@ -37,6 +37,7 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 - **Waste tracking:** record expired, damaged or spoiled stock with a reason. The dashboard shows waste units and cost, and waste never counts as sales demand.
 - **Needs-attention alerts:** the dashboard names items that are out, low or about to run out (with days left and the suggested order), and a sidebar badge shows on every page.
 - **Supplier-ready orders:** download a purchase order as a PDF or open a pre-written email to the supplier.
+- **Design and motion:** readable type scale with a bundled display font (Bricolage Grotesque) for headings and figures, smooth page-to-page transitions, a dashboard load sequence (figures count up, the sales line draws in, attention items arrive in order) and feedback on actions. Everything respects the system's *reduce motion* setting.
 - **Package barcodes:** EAN-13/UPC-A/EAN-8/Code 128 on products (check digits validated), scanned by camera (BarcodeDetector or bundled ZXing) or by a USB scanner.
 - Import products from Excel (.xlsx) or CSV: preview with per-row errors, then create/update all at once (prices, reorder levels, suppliers, opening stock). Template download included.
 - Whole-list receipt/email importing (photos, PDF, Excel, CSV, email): photos, text/scanned PDFs, CSV, `.eml`, HTML and pasted text; editable supplier/product matching; review before receiving.

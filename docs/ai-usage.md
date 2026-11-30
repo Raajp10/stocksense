@@ -23,3 +23,5 @@ Free Gemini (November 29): Claude added the optional Gemini bill reader (BILL_GE
 Excel import and demo photos (November 29): Claude added Excel/CSV product import with preview and atomic confirmation, Excel supplier-bill reading, and cropped Raaj's two supplied 3×3 product image grids into 18 per-SKU demo photos.
 
 Audit and improvements (November 29): Claude crawled every page as owner and staff (208 page visits, no errors), compared the app with the proposal, and added waste tracking, a needs-attention dashboard panel and sidebar badge, purchase-order PDF and supplier email, realistic varied demo sales, local-time activity, and package-barcode support (vendored ZXing), with tests.
+
+Design pass (November 29): Claude refreshed the visual design (type scale, display font, colors, sentence-case labels) and added motion with reduced-motion support.
