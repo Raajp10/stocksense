@@ -111,7 +111,13 @@ def create_app(config=None):
         count = db.session.scalar(select(func.count()).select_from(Product).outerjoin(stock, stock.c.product_id == Product.id).where(
             Product.store_id == current_user.store_id, Product.archived.is_(False),
             func.coalesce(stock.c.qty, 0) <= Product.reorder_level))
-        return {'low_stock_count': count or 0}
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from .models import Store
+        store = db.session.get(Store, current_user.store_id)
+        today = datetime.now(ZoneInfo(store.timezone))
+        return {'low_stock_count': count or 0, 'store_name': store.name,
+                'today_label': today.strftime('%A, %B ') + str(today.day)}
 
     @app.template_filter("localtime")
     def localtime(value, zone="America/Chicago"):

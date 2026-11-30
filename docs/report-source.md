@@ -274,6 +274,8 @@ CSV output covers inventory, dated sales, reorder suggestions and individual ord
 
 Ask StockSense interprets owner questions through Ollama or optional Gemini [10]. Validated read-only tools calculate stock, locations, reorder needs and calendar sales; model-generated SQL and mutations are unavailable. Every answer shows its interpreter and source links. Local Llama inference was verified; Gemini used protocol fixtures without a live key. Provider failures use a labeled built-in fallback. The activity feed and product history retain audit evidence.
 
+A final interface pass raised the type scale for readability (body 15 px, controls 14 px), introduced a bundled display face for headings and figures, and added purposeful motion: cross-page view transitions, a single dashboard load sequence and feedback on confirmations, all disabled when the operating system requests reduced motion.
+
 ---PAGE---
 # Chapter 4: Implementation
 ## 4.7 Whole-list receipt and supplier email importing

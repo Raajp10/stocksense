@@ -24,3 +24,5 @@ Ask StockSense optionally calls an externally installed [Ollama](https://github.
 
 
 ZXing for JavaScript (`@zxing/library` 0.21.3, Apache-2.0) is vendored as `app/static/vendor/zxing.min.js` with its license in `app/static/vendor/zxing-LICENSE.txt`; it decodes package barcodes when the browser lacks a built-in BarcodeDetector. ReportLab (BSD) renders purchase-order PDFs. openpyxl (MIT) and defusedxml (PSF) read Excel files.
+
+Bricolage Grotesque (variable font by Mathieu Triay / Ateliertriay, SIL Open Font License 1.1) is bundled as a Latin subset in `app/static/fonts/BricolageGrotesque.woff2`, with its license in `app/static/fonts/BricolageGrotesque-OFL.txt`. It is used for headings and figures; body text uses the system font.
