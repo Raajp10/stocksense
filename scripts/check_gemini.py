@@ -1,11 +1,11 @@
-"""Live check of the free Google Gemini features with YOUR key (makes 2 real API calls).
+"""Live check of the free Google Gemini features with YOUR key (makes 3 real API calls).
 
   1. Put GEMINI_API_KEY=... in .env (free key: https://aistudio.google.com/apikey)
   2. uv run python scripts/check_gemini.py
 
-Checks Ask StockSense question interpretation and the Gemini bill reader on the
-repository's fictional test invoice. No store data is sent; only the question and the
-test invoice image.
+Checks Ask StockSense question interpretation, Ask's answer writing (from a small set of
+fictional sample figures) and the Gemini bill reader on the repository's fictional test invoice.
+No real store data is sent.
 """
 import os
 import sys
@@ -27,7 +27,7 @@ def main():
     app = create_app({'ASK_PROVIDER': 'gemini', 'BILL_GEMINI': 'always'})
     ok = True
     with app.app_context():
-        from app.services.ask_provider import model_plan, ProviderError
+        from app.services.ask_provider import model_plan, model_answer, ProviderError
         from app.services.ask import validate_plan
         from app.services import gemini_bill
         from app.services.document_reader import parse_text
@@ -40,6 +40,16 @@ def main():
             ok &= good
         except ProviderError as exc:
             ok = False; print('FAIL Ask StockSense:', exc.__cause__ or exc)
+        try:
+            sample = {'lookup': {'title': 'Sales · October 2026', 'headers': ['Product', 'Units sold', 'Recorded revenue'],
+                                 'rows': [['Oat milk', '42', '$231.00'], ['12 oz cups', '30', '$45.00']]}}
+            text, engine = model_answer('How were sales in October?', sample)
+            from app.services.ask import numbers
+            good = 'Oat milk' in text and not (numbers(text) - numbers(str(sample)) - numbers('2026'))
+            print(('PASS' if good else 'CHECK'), 'Ask answer writing ->', engine, '|', text[:160])
+            ok &= good
+        except ProviderError as exc:
+            ok = False; print('FAIL Ask answer writing:', exc.__cause__ or exc)
         try:
             with Image.open(ROOT / 'tests/fixtures/invoice_test_1042.jpg') as image:
                 text, engine = gemini_bill.read_bill(image)

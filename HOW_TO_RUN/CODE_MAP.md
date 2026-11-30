@@ -76,7 +76,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `catalog_import.py` | Excel/CSV product list: read sheet, match columns by name, validate rows, apply all-or-nothing with opening stock in the ledger |
 | `ask.py` | Ask StockSense: picks one **read-only** tool, runs it on this store's data, builds the answer table |
 | `gemini_bill.py` | Optional free Google Gemini bill reader (`BILL_GEMINI`): returns structured fields that go through the same parser and checks |
-| `ask_provider.py` | Calls Ollama (local) or Gemini to choose the tool. The model never sees data and never writes SQL |
+| `ask_provider.py` | Calls Ollama (local) or Gemini to choose the tool; with Gemini, also writes the answer from the retrieved figures (never writes SQL) |
 
 ## Key safety ideas (useful for questions in the demo)
 

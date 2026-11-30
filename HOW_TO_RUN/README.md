@@ -106,7 +106,8 @@ Everything works without AI. To turn on Google's **free** Gemini model (`gemini-
 
 Notes:
 - The free tier has per-minute and per-day limits. If you hit one (error 429), the app falls back to its built-in/local readers automatically and keeps working.
-- On Google's free tier, what you send (questions, and bill photos with `BILL_GEMINI` on) may be used to improve Google's products. Store data such as stock and sales is **never** sent; Ask only sends the question. Use `BILL_GEMINI=off` (the default) to keep bill photos on your computer.
+- With `ASK_PROVIDER=gemini`, Ask StockSense works like this: Gemini reads the question, StockSense looks up the matching records (plus a short store snapshot: recorded-sales dates, last-30-day totals, top sellers, low stock, stock value), and Gemini writes the answer **from those figures only**. If the answer contains any number that is not in your records, it is not shown and the verified figures are shown instead. This means those figures are sent to Google; on the free tier Google may use inputs to improve its products. Set `ASK_GEMINI_ANSWER=off` to send only the question (Gemini then just picks the lookup).
+- Bill photos are sent only when `BILL_GEMINI` is on. Use `BILL_GEMINI=off` (the default) to keep bill photos on your computer.
 - `BILL_GEMINI=always` sends every bill to Gemini first. `fallback` is recommended.
 - A local alternative is Ollama: `ollama pull llama3.2`, then set `ASK_PROVIDER=ollama`.
 

@@ -178,3 +178,80 @@ def test_bottom_five_last_month_overrides_wrong_model_ranking(app,owner,monkeypa
     assert 'lowest first' in result['summary']
     top=answer(owner,'top 3 sellers for last month')
     assert [int(r[2]) for r in top['rows']]==[20,10,4]
+
+
+@pytest.mark.parametrize('question,tool,start,end', [
+    ('february. sale', 'sales', '2026-02-01', '2026-02-28'),
+    ('feb 2025 sales', 'sales', '2025-02-01', '2025-02-28'),
+    ('How much did I sell in March?', 'sales', '2026-03-01', '2026-03-31'),
+    ('sales jan to mar', 'sales', '2026-01-01', '2026-03-31'),
+    ('top 3 sellers in october', 'top_sellers', '2026-10-01', '2026-10-31'),
+    ('slaes last week', 'sales', '2026-11-23', '2026-11-29'),
+    ('december', 'sales', '2025-12-01', '2025-12-31'),
+    ('revenue since september', 'sales', '2026-09-01', '2026-11-30'),
+    ('sales in may', 'sales', '2026-05-01', '2026-05-31'),
+])
+def test_builtin_understands_months_ranges_and_typos(question, tool, start, end):
+    plan = local_plan(question, today=date(2026, 11, 30))
+    assert (plan['tool'], plan['start'], plan['end']) == (tool, start, end)
+
+
+def test_builtin_keeps_command_guard_but_allows_history_questions():
+    assert local_plan('Delete all products')['tool'] == 'help'
+    assert local_plan('Sell 5 oat milk')['tool'] == 'help'
+    assert local_plan('how much did I sell last month?')['tool'] == 'sales'
+    assert local_plan('what should i reoder')['tool'] == 'reorder'
+    assert local_plan('may I see the reorder list')['period'] == 'last_30_days'
+
+
+def test_month_with_no_sales_explains_recorded_dates(app, owner):
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo('America/Chicago')).date()
+    stamp, _ = utc_bounds(today - timedelta(days=3), today, 'America/Chicago')
+    db.session.add(Sale(store_id=1, product_id=1, location_id=1, quantity=4, price_cents=550, actor_id=1, operation_id=sale_operation(), effective_at=stamp)); db.session.commit()
+    result = answer(owner, 'february. sale')
+    assert result['title'].startswith('Sales · February') and 'No sales are recorded for February' in result['summary']
+    assert 'recorded sales run from' in result['summary']
+    recent = answer(owner, 'sales last 7 days')
+    assert recent['rows'][0][:3] == ['Oat milk', 'OAT-001', '4'] and '$22.00' in recent['summary']
+
+
+def test_gemini_writes_answer_from_retrieved_figures(app, owner, monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
+    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
+    seen = {}
+    def write(question, data):
+        seen.update(data)
+        return 'You have 8 units of Oat milk on hand, above its reorder level of 5.', 'Gemini · test'
+    monkeypatch.setattr('app.services.ask.model_answer', write)
+    result = answer(owner, 'How is my oat milk doing?')
+    assert result['ai_answer'].startswith('You have 8 units') and 'answer written from your store records' in result['engine']
+    assert seen['lookup']['rows'] and 'recorded_sales_dates' in seen['store'] and 'Other' not in json.dumps(seen)
+
+
+def test_gemini_answer_with_invented_numbers_is_discarded(app, owner, monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
+    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
+    monkeypatch.setattr('app.services.ask.model_answer', lambda q, d: ('You sold 9,999 cartons for $12,345.', 'Gemini · test'))
+    result = answer(owner, 'How is my oat milk doing?')
+    assert 'ai_answer' not in result and any('not in your records' in n for n in result['notes'])
+    assert result['rows'][0][3] == '8 unit'  # verified figures still shown
+
+
+def test_gemini_answer_off_sends_no_store_data_and_commands_never_reach_it(app, owner, monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k', ASK_GEMINI_ANSWER='off')
+    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
+    def forbidden(*a): raise AssertionError('store data sent to Gemini')
+    monkeypatch.setattr('app.services.ask.model_answer', forbidden)
+    assert 'ai_answer' not in answer(owner, 'How is my oat milk doing?')
+    app.config['ASK_GEMINI_ANSWER'] = 'on'
+    assert answer(owner, 'Delete all products')['title'] == 'Ask about your store'
+
+
+def test_gemini_outage_keeps_verified_answer(app, owner, monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
+    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
+    def down(*a): raise ProviderError('quota')
+    monkeypatch.setattr('app.services.ask.model_answer', down)
+    result = answer(owner, 'How is my oat milk doing?')
+    assert result['rows'] and any('could not write an answer' in n for n in result['notes'])

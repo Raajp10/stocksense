@@ -1,5 +1,6 @@
 """Store-scoped read tools and verified answers for the owner assistant."""
 from datetime import datetime,timedelta,date
+import json
 import re
 from zoneinfo import ZoneInfo
 from sqlalchemy import select,func
@@ -8,12 +9,22 @@ from ..models import Store,Product,StockBalance,Location,Sale
 from .common import DomainError
 from .reorder import recommendations,utc_bounds
 from .inventory import quantity
-from .ask_provider import model_plan,ProviderError,TOOLS,PERIODS
+from .ask_provider import model_plan,model_answer,ProviderError,TOOLS,PERIODS
 
 EXAMPLES=('What should I reorder?', 'What will run out in the next 7 days?',
           'What were my top 5 sellers last month?', 'Where is Oat milk stored?',
           'How much stock value do I have?', 'Show low stock')
-WRITE=re.compile(r'\b(delete|remove|update|change|set|insert|drop|truncate|approve|cancel|receive|sell|transfer|adjust|create|place an order|send|email|passwords?|secrets?|api.keys?|sql|another store|other store|all stores)\b',re.I)
+# Always refused, whatever the wording (never sent to a model).
+FORBIDDEN=re.compile(r'\b(passwords?|secrets?|api.?keys?|sql|another store|other store|all stores|ignore (?:the |all |previous )?(?:rules|instructions))\b',re.I)
+# Commands that would change data. Refused when phrased as a command ("Delete all products");
+# allowed inside a question about history ("How much did I sell in February?") because every tool is read-only.
+ACTION=re.compile(r'\b(delete|remove|update|change|set|insert|drop|truncate|approve|cancel|receive|sell|transfer|adjust|create|place an order|send|email)\b',re.I)
+QUESTION=re.compile(r'^\s*(how|what|which|when|did|do|does|show|list|tell|give|was|were|is|are|who|where|why|can you show)\b|\?\s*$',re.I)
+
+
+def is_write_request(question):
+    """True for secrets/SQL/other-store requests, and for commands that would change data."""
+    return bool(FORBIDDEN.search(question) or (ACTION.search(question) and not QUESTION.search(question)))
 
 
 def validate_plan(plan):
@@ -37,28 +48,115 @@ def ranking_direction(question):
     return None
 
 
-def local_plan(question,context=None):
-    """Transparent offline fallback for common questions; this is not an LLM."""
-    q=question.casefold();plan={'tool':'help','product':'','period':'last_30_days','limit':5,'horizon':7}
-    if WRITE.search(q): return validate_plan(plan)
-    if re.search(r'\b(reorder|order|purchase|restock|buy|buying|formula|recommend)\b',q): plan['tool']='reorder'
-    elif re.search(r'run.?out|stockout|out of stock|this week|next week',q): plan['tool']='runout'
-    elif re.search(r'low.stock|below|threshold|running low',q): plan['tool']='low_stock'
-    elif re.search(r'where|location|stored|shelf|backroom',q): plan['tool']='locations'
-    elif ranking_direction(q): plan['tool']=ranking_direction(q)
-    elif re.search(r'revenue|sales|sold|stock value|inventory value|worth',q): plan['tool']='sales'
-    elif re.search(r'stock|inventory|how many|on hand',q): plan['tool']='stock'
-    elif context and re.search(r'last month|this month|yesterday|today|last \d+ days|why|and |what about|how about',q):
-        plan.update({k:v for k,v in context.items() if k in plan or k in ('start','end')})
-    if 'last month' in q: plan['period']='last_month'
-    elif 'this month' in q: plan['period']='this_month'
-    elif 'yesterday' in q: plan['period']='yesterday'
-    elif 'today' in q: plan['period']='today'
-    elif re.search(r'last (?:7|seven) days|this week',q): plan['period']='last_7_days'
+MONTHS={'jan':1,'january':1,'feb':2,'february':2,'febuary':2,'mar':3,'march':3,'apr':4,'april':4,'may':5,'jun':6,'june':6,
+        'jul':7,'july':7,'aug':8,'august':8,'sep':9,'sept':9,'september':9,'oct':10,'october':10,'nov':11,'november':11,
+        'dec':12,'december':12}
+MONTH_RE=r'(jan(?:uary)?|feb(?:ruary|uary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
+# Keywords per lookup; words of 5+ letters also match with one typo ("slaes", "reoder", "invetory").
+KEYWORDS={
+    'reorder':('reorder','restock','order','orders','purchase','buy','buying','formula','recommend','replenish'),
+    'runout':('runout','stockout','stockouts'),
+    'low_stock':('low','below','threshold','shortage'),
+    'locations':('where','location','locations','stored','shelf','shelves','backroom','placed','kept'),
+    'sales':('sale','sales','sold','sell','selling','revenue','income','earned','earnings','turnover','takings','value','worth','made'),
+    'stock':('stock','inventory','have','left','remaining','hand','quantity','quantities','units'),
+}
+
+
+def one_typo(a,b):
+    """a and b differ by at most one inserted, deleted, changed or swapped letter."""
+    if a==b: return True
+    if abs(len(a)-len(b))>1: return False
+    if len(a)==len(b):
+        diff=[i for i in range(len(a)) if a[i]!=b[i]]
+        return len(diff)==1 or (len(diff)==2 and diff[1]==diff[0]+1 and a[diff[0]]==b[diff[1]] and a[diff[1]]==b[diff[0]])
+    short,long=sorted((a,b),key=len)
+    return any(long[:i]+long[i+1:]==short for i in range(len(long)))
+
+
+def mentions(words,tool):
+    return any(w==k or (len(k)>=5 and len(w)>=5 and one_typo(w,k)) for w in words for k in KEYWORDS[tool])
+
+
+def month_span(month,year,today):
+    """First and last day of a month; a month without a year means its most recent occurrence (never the future)."""
+    if year is None:
+        year=today.year if month<=today.month else today.year-1
+    first=date(year,month,1)
+    last=(date(year+month//12,month%12+1,1)-timedelta(days=1))
+    return first,min(last,today) if first<=today else last
+
+
+def parse_period(q,today):
+    """Find a time period in the question. Returns a partial plan (period/start/end) or None."""
+    custom=lambda a,b:{'period':'custom','start':a.isoformat(),'end':b.isoformat()}
     dates=re.findall(r'\b\d{4}-\d{2}-\d{2}\b',q)
-    if len(dates)==2: plan.update(period='custom',start=dates[0],end=dates[1])
+    if len(dates)==2: return {'period':'custom','start':dates[0],'end':dates[1]}
+    if len(dates)==1:
+        d=date.fromisoformat(dates[0]); return custom(d,d)
+    year_of=lambda m:int(m) if m else None
+    # "feb to apr 2026", "from january to march", "between march and may"
+    m=re.search(r'\b'+MONTH_RE+r'\b(?:\s+(\d{4}))?\s*(?:to|-|–|through|until|and)\s*'+MONTH_RE+r'\b(?:\s+(\d{4}))?',q)
+    if m:
+        y2=year_of(m.group(4));y1=year_of(m.group(2)) or y2
+        a,_=month_span(MONTHS[m.group(1)],y1,today);_,b=month_span(MONTHS[m.group(3)],y2 or (a.year if MONTHS[m.group(3)]>=a.month else a.year+1),today)
+        if b<a: a=a.replace(year=a.year-1)
+        return custom(a,b)
+    m=re.search(r'\bsince\s+'+MONTH_RE+r'\b(?:\s+(\d{4}))?',q)
+    if m:
+        a,_=month_span(MONTHS[m.group(1)],year_of(m.group(2)),today); return custom(a,today)
+    # A single month: "february", "feb 2026", "in may" ("may" alone is also an ordinary word, so it needs context).
+    for m in re.finditer(r'\b'+MONTH_RE+r'\b(?:\s+(\d{4}))?',q):
+        word=m.group(1)
+        if word=='may' and not (m.group(2) or re.search(r'\b(?:in|for|during|of|since|last|this)\s+may\b',q)): continue
+        a,b=month_span(MONTHS[word],year_of(m.group(2)),today); return custom(a,b)
+    if 'last month' in q or 'previous month' in q: return {'period':'last_month'}
+    if 'this month' in q or 'month to date' in q: return {'period':'this_month'}
+    if 'yesterday' in q: return {'period':'yesterday'}
+    if 'today' in q or 'so far today' in q: return {'period':'today'}
+    if 'this year' in q or 'year to date' in q: return custom(date(today.year,1,1),today)
+    if 'last year' in q or 'previous year' in q: return custom(date(today.year-1,1,1),date(today.year-1,12,31))
+    m=re.search(r'\b(?:in|during|for|of)\s+(20\d{2})\b',q)
+    if m: y=int(m.group(1)); return custom(date(y,1,1),min(date(y,12,31),today))
+    if 'this week' in q:
+        return custom(today-timedelta(days=today.weekday()),today)
+    if 'last week' in q or 'previous week' in q:
+        monday=today-timedelta(days=today.weekday()+7); return custom(monday,monday+timedelta(days=6))
+    m=re.search(r'\b(?:last|past|previous)\s+(\d{1,3})\s+(day|days|week|weeks|month|months)\b',q)
+    if m:
+        n=int(m.group(1));days={'day':1,'week':7,'month':30}[m.group(2).rstrip('s')]*n
+        if 1<=days<=366: return custom(today-timedelta(days=days-1),today)
+    if re.search(r'\b(?:last|past) (?:7|seven) days\b',q): return {'period':'last_7_days'}
+    return None
+
+
+def local_plan(question,context=None,today=None):
+    """Transparent offline interpreter for common questions (not an LLM).
+
+    Understands months ("february", "feb 2026", "jan to mar"), this/last week/year, "last 90 days",
+    typos in key words, and falls back sensibly: a time period alone -> sales; a product alone -> stock."""
+    today=today or date.today()
+    q=re.sub(r'[^\w\s\-/?]',' ',question.casefold())
+    words=re.findall(r'[a-z0-9]+',q)
+    plan={'tool':'help','product':'','period':'last_30_days','limit':5,'horizon':7}
+    if is_write_request(question): return validate_plan(plan)
+    direction=ranking_direction(q)
+    if mentions(words,'reorder') and not re.search(r'\bsold|sales\b',q): plan['tool']='reorder'
+    elif re.search(r'run(?:ning)?\s*out|out of stock|will last|days left',q) or mentions(words,'runout'): plan['tool']='runout'
+    elif re.search(r'low.stock|running low',q) or mentions(words,'low_stock'): plan['tool']='low_stock'
+    elif mentions(words,'locations'): plan['tool']='locations'
+    elif direction: plan['tool']=direction
+    elif mentions(words,'sales'): plan['tool']='sales'
+    elif mentions(words,'stock') or re.search(r'how many|how much',q): plan['tool']='stock'
+    elif context and re.search(r'\b(why|and|what about|how about|same)\b',q):
+        plan.update({k:v for k,v in context.items() if k in plan or k in ('start','end')})
+    period=parse_period(q,today)
+    if period:
+        plan.update(period)
+        if plan['tool'] in ('help','stock') and not mentions(words,'stock'): plan['tool']='sales'  # "february" -> sales in February
     limit=re.search(r'(?:top|bottom|first|lowest|highest|best|worst|slowest|fastest)\s+(\d+)\b',q)
     if limit: plan['limit']=max(1,min(20,int(limit.group(1))))
+    elif plan['tool']=='sales': plan['limit']=10
     horizon=re.search(r'(?:next|within|in)\s+(\d+)\s+days?',q)
     if horizon: plan['horizon']=max(1,min(90,int(horizon.group(1))))
     # Preserve an explicit product phrase without giving a language model catalog data.
@@ -84,6 +182,22 @@ def date_range(plan,today):
     return start,end
 
 
+def period_label(start,end):
+    """'February 2026' for a whole month, otherwise '2026-02-03 to 2026-02-10'."""
+    month_end=(start.replace(day=28)+timedelta(days=4)).replace(day=1)-timedelta(days=1)
+    if start.day==1 and end in (month_end,) : return start.strftime('%B %Y')
+    if start==end: return start.isoformat()
+    return f'{start.isoformat()} to {end.isoformat()}'
+
+
+def sales_coverage(store_id,timezone):
+    """First and last local dates that have recorded sales (None, None if there are none)."""
+    lo,hi=db.session.execute(select(func.min(Sale.effective_at),func.max(Sale.effective_at)).where(Sale.store_id==store_id)).one()
+    if not lo: return None,None
+    zone=ZoneInfo(timezone);utc=ZoneInfo('UTC')
+    return lo.replace(tzinfo=utc).astimezone(zone).date(),hi.replace(tzinfo=utc).astimezone(zone).date()
+
+
 # Format cents as '$1,234.50'.
 def money(cents): return f'${cents/100:,.2f}'
 
@@ -92,7 +206,8 @@ def answer(actor,question,context=None):
     """Answer an owner's question. Steps:
     1. block write/secret requests, 2. let the AI (or built-in rules) pick ONE read-only
     tool, 3. validate it, 4. run the tool on THIS store's data, 5. return a table + notes.
-    The model never sees store data and never writes SQL.
+    The model never writes SQL or chooses data itself. With Gemini answering (ASK_GEMINI_ANSWER=on), the
+    retrieved figures are sent to Gemini to word the answer, and any answer with a number not in them is discarded.
     """
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
@@ -103,7 +218,7 @@ def answer(actor,question,context=None):
     today=datetime.now(ZoneInfo(store.timezone)).date()
     fallback='';engine='Built-in interpreter'
     # Requests to change data, read secrets or run SQL never reach a model.
-    if WRITE.search(question):
+    if is_write_request(question):
         plan=validate_plan({'tool':'help'})
     else:
         try:
@@ -111,7 +226,8 @@ def answer(actor,question,context=None):
             if current_app.config['ASK_PROVIDER']=='builtin': raise ProviderError('Built-in mode')
             raw,engine=model_plan(question,context,today)
             plan=validate_plan(raw)
-            defaults=local_plan(question,context)
+            defaults=local_plan(question,context,today)
+            if plan['tool']=='help' and defaults['tool']!='help': plan=dict(defaults)  # model gave up; rules understood it
             direction=ranking_direction(question)
             if direction and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I):
                 plan['tool']=direction
@@ -125,7 +241,7 @@ def answer(actor,question,context=None):
                 plan.update(period='last_30_days',start='',end='')
         except ProviderError:
             from flask import current_app
-            plan=local_plan(question,context);engine='Built-in interpreter'
+            plan=local_plan(question,context,today);engine='Built-in interpreter'
             if current_app.config['ASK_PROVIDER']!='builtin': fallback='The AI model could not answer this time. Using the built-in interpreter for this question.'
     # A model cannot silently narrow a new question to an unstated product.
     if plan['product'] and plan['product'].casefold() not in question.casefold() and not (context and plan['product']==context.get('product')):
@@ -142,7 +258,8 @@ def answer(actor,question,context=None):
                 context=plan,links=[],total=0)
     tool=plan['tool']
     if tool=='help':
-        result.update(title='Ask about your store',summary='I can look up stock, product locations, low-stock items, reorder quantities, sales and best or slowest sellers. I cannot change stock, place orders or access another store.',notes=['Try one question at a time. For dates, use “last month”, “today”, or two YYYY-MM-DD dates.'])
+        result.update(title='Ask about your store',summary='I can look up stock, product locations, low-stock items, reorder quantities, sales and best or slowest sellers. I cannot change stock, place orders or access another store.',notes=['Try one question at a time, for example “sales in February”, “top 5 sellers last month”, “where is oat milk” or “what should I reorder”.'])
+        if not is_write_request(question): rag(actor,store,today,question,result)
         return result
     if query and not selected:
         result.update(title='Product not found',summary=f'No active product matches “{plan["product"]}” in your store. Try its full name or SKU.')
@@ -180,8 +297,19 @@ def answer(actor,question,context=None):
         if tool=='sales':
             units=sum(r[1] for r in ranked);revenue=sum(r[2] for r in ranked)
             value=sum(quantity(actor.store_id,p.id)*p.cost_cents for p in historical if not query or query in p.name.casefold() or query==p.sku.casefold())
-            result.update(title='Sales and stock value',summary=f'{units} units sold; recorded revenue {money(revenue)}. Current stock value at catalog cost: {money(value)}.',headers=['Measure','Value'],rows=[['Units sold',str(units)],['Recorded revenue',money(revenue)],['Current stock value at cost',money(value)]],total=3)
-            result['notes'].append('Revenue uses saved sale prices. Stock value uses current catalog costs. These figures are not profit; unrecorded sales are not included.')
+            sold_rows=[r for r in ranked if r[1]>0]
+            span=period_label(start,end)
+            if units:
+                best=sold_rows[0]
+                summary=(f'{span}: {units} units sold for {money(revenue)} in recorded revenue across {len(sold_rows)} '
+                         f'{"product" if len(sold_rows)==1 else "products"}. Best seller: {best[0].name} ({best[1]} units, {money(best[2])}).')
+            else:
+                first,last=sales_coverage(actor.store_id,store.timezone)
+                summary=(f'No sales are recorded for {span}. '+(f'Your recorded sales run from {first.isoformat()} to {last.isoformat()}, so ask about a period inside those dates.'
+                         if first else 'No sales have been recorded in this store yet.'))
+            result.update(title=f'Sales · {span}',summary=summary,headers=['Product','SKU','Units sold','Recorded revenue','Share of revenue'],
+                rows=[[p.name,p.sku,str(u),money(r),f'{r/revenue:.0%}' if revenue else '–'] for p,u,r in sold_rows[:plan['limit']]],total=len(sold_rows))
+            result['notes'].append(f'Current stock value at catalog cost: {money(value)}. Revenue uses saved sale prices; it is not profit, and unrecorded sales are not included.')
         else:
             if tool=='top_sellers': ranked=[r for r in ranked if r[1]>0]
             result.update(title='Top sellers' if tool=='top_sellers' else 'Slowest sellers',summary=f'{len(ranked)} matching products. Ranked by recorded units sold, '+('lowest first (including zero sales).' if tool=='slow_sellers' else 'highest first.'),headers=['Product','SKU','Units sold','Recorded revenue'],rows=[[p.name,p.sku,str(units),money(revenue)] for p,units,revenue in ranked[:plan['limit']]],total=len(ranked))
@@ -189,4 +317,58 @@ def answer(actor,question,context=None):
         result['links']=[('Open dashboard','/?start='+start.isoformat()+'&end='+end.isoformat())]
     if result['total']>len(result['rows']): result['notes'].append(f'Showing {len(result["rows"])} of {result["total"]} matches. Ask for up to 20 or specify a product.')
     if not result['rows']: result['notes'].append('No matching records were found. This does not prove there were no unrecorded sales or deliveries.')
+    rag(actor,store,today,question,result)
     return result
+
+
+def rag_enabled():
+    from flask import current_app
+    c=current_app.config
+    return c['ASK_PROVIDER']=='gemini' and bool(c.get('GEMINI_API_KEY')) and str(c.get('ASK_GEMINI_ANSWER','on')).lower() not in ('off','0','false','no')
+
+
+def snapshot(actor,store,today):
+    """Store overview always given to Gemini with the lookup: recorded-sales dates, last 30 days,
+    top sellers, low stock and stock value. Read-only and scoped to this store."""
+    first,last=sales_coverage(actor.store_id,store.timezone)
+    start=today-timedelta(days=29);lo,hi=utc_bounds(start,today+timedelta(days=1),store.timezone)
+    sold=db.session.execute(select(Product.name,func.sum(Sale.quantity),func.sum(Sale.quantity*Sale.price_cents)).join(Product,Product.id==Sale.product_id)
+        .where(Sale.store_id==actor.store_id,Sale.effective_at>=lo,Sale.effective_at<hi).group_by(Product.name).order_by(func.sum(Sale.quantity).desc())).all()
+    products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id,Product.archived.is_(False))).all()
+    on_hand={p.id:quantity(actor.store_id,p.id) for p in products}
+    return {'store_timezone':store.timezone,'today':today.isoformat(),
+        'recorded_sales_dates':{'first':first.isoformat() if first else None,'last':last.isoformat() if last else None},
+        'active_products':len(products),
+        'stock_value_at_cost':money(sum(on_hand[p.id]*p.cost_cents for p in products)),
+        'last_30_days':{'from':start.isoformat(),'to':today.isoformat(),'units_sold':int(sum(r[1] for r in sold)),
+            'revenue':money(int(sum(r[2] for r in sold))),'top_sellers':[{'product':n,'units':int(u),'revenue':money(int(r))} for n,u,r in sold[:5]]},
+        'low_stock':[{'product':p.name,'on_hand':on_hand[p.id],'unit':p.unit,'reorder_level':p.reorder_level}
+            for p in sorted(products,key=lambda p:on_hand[p.id]-p.reorder_level) if on_hand[p.id]<=p.reorder_level][:15]}
+
+
+def numbers(text):
+    """Every number in a text, normalized ('$1,234.50' -> '1234.5', '07' -> '7')."""
+    out=set()
+    for n in re.findall(r'\d[\d,]*(?:\.\d+)?',text):
+        try: out.add(format(float(n.replace(',','')),'g'))
+        except ValueError: pass
+    return out
+
+
+def rag(actor,store,today,question,result):
+    """Retrieval-augmented answer: send the looked-up rows + a store snapshot to Gemini, which writes
+    a short answer. Kept only if every number in it appears in the data or the question (no invented figures)."""
+    if not rag_enabled(): return
+    data={'lookup':{k:result[k] for k in ('title','summary','headers','rows','notes')},'store':snapshot(actor,store,today)}
+    try:
+        text,engine=model_answer(question,data)
+    except ProviderError:
+        result['notes'].append('Gemini could not write an answer this time; the figures below come straight from your records.')
+        return
+    allowed=numbers(json.dumps(data,default=str))|numbers(question)|numbers(today.isoformat())
+    invented=sorted(numbers(text)-allowed)
+    if invented:
+        result['notes'].append('Gemini’s wording was not shown because it used figures that are not in your records ('+', '.join(invented[:3])+').')
+        return
+    result['ai_answer']=text
+    result['engine']=engine+' · answer written from your store records'
