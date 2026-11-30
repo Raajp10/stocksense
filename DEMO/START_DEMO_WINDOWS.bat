@@ -17,6 +17,6 @@ echo   Passwords (from .env):
 findstr /b "DEMO_OWNER_PASSWORD DEMO_STAFF_PASSWORD" .env
 echo   Demo bills: DEMO\bills    Script: DEMO\DEMO_SCRIPT.md
 echo   Keep this window open. Press Ctrl+C to stop.
-start "" powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 60;$i++){try{Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5050/health | Out-Null; break}catch{Start-Sleep 1}}; Start-Process http://127.0.0.1:5050/login; Start-Process explorer.exe DEMO\bills"
+start "" powershell -NoProfile -WindowStyle Hidden -Command "for($i=0;$i -lt 180;$i++){try{Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5050/health | Out-Null; break}catch{Start-Sleep 1}}; Start-Process http://127.0.0.1:5050/login; Start-Process explorer.exe DEMO\bills"
 uv run python scripts\run_mvp.py --port 5050
 pause
