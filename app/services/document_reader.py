@@ -51,6 +51,11 @@ def ocr_image(image):
     readings=[];tried=[];notes={}
 
     def consider(name,read):
+        """Try one reader, parse its text and remember the result with a quality score.
+
+        Returns True when the bill balances (so no further readers are needed). Gemini errors are
+        recorded and ignored; local OCR errors are real bugs and are raised.
+        """
         try:
             text=read()
         except Exception as exc:
@@ -63,6 +68,7 @@ def ocr_image(image):
         return data['validation']['balanced']
 
     def gemini():
+        """Read the photo with Gemini and tag the text as a cloud reading."""
         text,label=gemini_bill.read_bill(image)
         return DocumentText(text,{'engine':label,'cloud':True})
 

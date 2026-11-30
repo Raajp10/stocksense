@@ -76,16 +76,19 @@ def read_rows(data, filename):
 
 
 def _key(value):
+    """Header key for column matching: "Unit Price ($)" -> "unitprice"."""
     return re.sub(r'[^a-z]', '', str(value or '').lower())
 
 
 def _text(value, limit):
+    """Spreadsheet cell -> trimmed text (12.0 from Excel becomes "12"), cut to `limit` characters."""
     if value is None: return ''
     if isinstance(value, float) and value.is_integer(): value = int(value)
     return ' '.join(str(value).split())[:limit]
 
 
 def _money(value, label, errors):
+    """Cell -> integer cents, or None if blank; adds a readable message to `errors` if invalid."""
     if value is None or str(value).strip() == '': return None
     try:
         number = Decimal(str(value).replace('$', '').replace(',', '').strip())
@@ -98,6 +101,7 @@ def _money(value, label, errors):
 
 
 def _whole(value, label, errors):
+    """Cell -> whole number >= 0, or None if blank; adds a readable message to `errors` if invalid."""
     if value is None or str(value).strip() == '': return None
     try:
         number = Decimal(str(value).strip())

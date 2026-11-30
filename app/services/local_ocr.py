@@ -200,6 +200,7 @@ def engine(name='ppocrv4'):
         ocr=RapidOCRv6(params={'Global.log_level':'error','EngineConfig.onnxruntime.intra_op_num_threads':2,
                                'EngineConfig.onnxruntime.inter_op_num_threads':1})
         def run(pixels):
+            """Adapter: make PP-OCRv6 return the same (boxes, text, score) list the v4 engine returns."""
             result=ocr(pixels)
             if result.boxes is None: return [],None
             return [(box.tolist(),text,float(score)) for box,text,score in zip(result.boxes,result.txts,result.scores)],None

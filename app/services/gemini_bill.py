@@ -49,6 +49,7 @@ def mode():
 
 
 def _money(value):
+    """Gemini's money text -> "12.50", or "" if not a valid non-negative amount."""
     try:
         number = Decimal(str(value).replace('$', '').replace(',', '').strip())
         return format(number.quantize(Decimal('.01')), 'f') if number.is_finite() and number >= 0 else ''
