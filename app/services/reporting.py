@@ -4,7 +4,7 @@ from math import ceil
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, func
 from ..extensions import db
-from ..models import Sale, Product, Store, StockMovement, Location, User
+from ..models import Sale, Product, Store, StockMovement, Location, User, MenuSale, PriceChange
 from .reorder import utc_bounds, recommendations
 from .inventory import quantity
 from .common import DomainError
@@ -24,6 +24,8 @@ def report(store_id, start=None, end=None):
     lo, hi = utc_bounds(start, end+timedelta(days=1), store.timezone)
     sales = db.session.scalars(select(Sale).where(Sale.store_id == store_id,
         Sale.effective_at >= lo, Sale.effective_at < hi).order_by(Sale.effective_at)).all()
+    menu_sales = db.session.scalars(select(MenuSale).where(MenuSale.store_id == store_id,
+        MenuSale.effective_at >= lo, MenuSale.effective_at < hi)).all()
     products = db.session.scalars(select(Product).where(Product.store_id == store_id)).all()
     by_id = {p.id:p for p in products}
     units = {p.id:0 for p in products if not p.archived}
@@ -31,7 +33,10 @@ def report(store_id, start=None, end=None):
     for sale in sales:
         units[sale.product_id] = units.get(sale.product_id, 0)+sale.quantity
         day = sale.effective_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(store.timezone)).date().isoformat()
-        daily[day] += sale.quantity
+        if sale.menu_sale_id is None:  # ingredients used by menu items are stock movement, not items sold
+            daily[day] += sale.quantity
+    for ms in menu_sales:
+        daily[ms.effective_at.replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo(store.timezone)).date().isoformat()] += ms.quantity
     # Rank products by units sold (ties by name) for fastest/slowest lists.
     ranked = sorted(((by_id[k], v) for k,v in units.items()), key=lambda t:(-t[1], t[0].name))
     active_ranked = [(p,q) for p,q in ranked if not p.archived]
@@ -49,29 +54,54 @@ def report(store_id, start=None, end=None):
     # Needs attention: out of stock, at/below threshold, or projected to run out within its supplier cover.
     attention = sorted((r for r in recs if r["stock"] == 0 or r["low"] or r["risk"]),
                        key=lambda r: (r["days_remaining"] if r["days_remaining"] is not None else (0 if r["stock"] == 0 else 999), r["product"].name))
-    money = money_insights(sales, by_id, recs)
+    money = money_insights(sales, by_id, recs, menu_sales)
+    since = datetime.now(ZoneInfo("UTC")).replace(tzinfo=None) - timedelta(days=30)
+    price_changes = db.session.scalars(select(PriceChange).where(PriceChange.store_id == store_id,
+        PriceChange.created_at >= since).order_by(PriceChange.created_at.desc(), PriceChange.id.desc())).all()
     return dict(money=money, start=start, end=end, timezone=store.timezone, sales=sales, products=by_id,
         waste=waste, waste_units=sum(w[1] for w in waste), waste_cost=sum(w[2] for w in waste), attention=attention,
-        revenue=sum(s.quantity*s.price_cents for s in sales), units=sum(s.quantity for s in sales),
+        price_changes=price_alerts(store_id, price_changes),
+        revenue=money["revenue"], units=sum(s.quantity for s in sales if s.menu_sale_id is None)+sum(m.quantity for m in menu_sales),
         stock_value=sum(quantity(store_id,p.id)*p.cost_cents for p in products),
         low_count=sum(r["low"] for r in recs), risk_count=sum(r["risk"] for r in recs),
         fastest=ranked[:5], slowest=sorted(active_ranked,key=lambda t:(t[1],t[0].name))[:5],
         chart={"labels":list(daily), "values":list(daily.values())}, activity=activity)
 
 
-def money_insights(sales, products, recs, cover_days=30):
+def price_alerts(store_id, changes):
+    """Latest change per product (last 30 days) with % change and the menu items whose cost it moves."""
+    from .menu import affected_by
+    seen, out = set(), []
+    for c in changes:
+        if c.product_id in seen:
+            continue
+        seen.add(c.product_id)
+        pct = round(100 * (c.new_cents - c.old_cents) / c.old_cents, 1) if c.old_cents else None
+        out.append(dict(change=c, pct=pct, up=c.new_cents > c.old_cents, menu=affected_by(store_id, c.product_id)))
+    return out
+
+
+def money_insights(sales, products, recs, menu_sales=(), cover_days=30):
     """The owner's money questions: what did I make, where is cash stuck, what will I lose by running out.
 
     - gross profit = sum of qty × (sale price − today's catalog cost) for the selected dates
     - tied up: units beyond `cover_days` of expected sales (all of it if nothing sold in 14 days), at cost
     - at risk: units short before a delivery ordered today could arrive (lead time), at selling price
     """
-    revenue = sum(s.quantity * s.price_cents for s in sales)
-    cost = sum(s.quantity * products[s.product_id].cost_cents for s in sales)
+    direct = [s for s in sales if s.menu_sale_id is None]  # ingredient usage is costed through its menu sale
+    revenue = sum(s.quantity * s.price_cents for s in direct) + sum(m.quantity * m.price_cents for m in menu_sales)
+    cost = sum(s.quantity * products[s.product_id].cost_cents for s in direct) + sum(m.cost_cents for m in menu_sales)
     profit = {}
-    for s in sales:
-        profit[s.product_id] = profit.get(s.product_id, 0) + s.quantity * (s.price_cents - products[s.product_id].cost_cents)
-    earners = sorted(((products[pid], cents) for pid, cents in profit.items()), key=lambda t: (-t[1], t[0].name))
+    for s in direct:
+        p = products[s.product_id]
+        key = ('product', p.id)
+        name, url = p.name, ('catalog.product_detail', p.id)
+        profit.setdefault(key, [name, url, 0])[2] += s.quantity * (s.price_cents - p.cost_cents)
+    for m in menu_sales:
+        key = ('menu', m.menu_item_id)
+        profit.setdefault(key, [m.menu_item.name, ('menu.edit', m.menu_item_id), 0])[2] += m.quantity * m.price_cents - m.cost_cents
+    earners = sorted((dict(name=n, endpoint=u[0], ident=u[1], cents=c, menu=k[0] == 'menu') for k, (n, u, c) in profit.items()),
+                     key=lambda e: (-e['cents'], e['name']))
     tied, at_risk = [], []
     for r in recs:
         p = r["product"]

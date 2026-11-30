@@ -35,12 +35,14 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 | 12 | "Staff can't change prices or settings." | Sign out → sign in as **staff@stocksense.test** → open `/manage/staff` | **403 Forbidden** |
 | 13 | "Everything is tested automatically." | Open the GitHub repo → **Actions** tab | Green checks: 180+ tests on SQLite, PostgreSQL and a real browser |
 
-## Extra steps (new features, 3 minutes)
+## Extra steps (new features, 4 minutes)
 
 | # | Say | Click | You should see |
 |---|---|---|---|
-| T | "Nobody types sales. The till already knows." | **Import till sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | 6 products matched, **37 units / $188.34**. *Blueberry muffin* is flagged as not in the product list and skipped |
-| | | **Record 37 units sold** | Back on Overview: stock is down and profit is up. Upload the same file again → *This exact report was already recorded* |
+| R | "A café sells lattes, not milk. So every drink has a recipe." | **Menu & recipes** | 6 drinks with cost to make, profit and food cost. *Oat latte* costs **$1.01** to make, so it earns **$4.24** at a **19.3%** food cost. *Oat hot chocolate* is highlighted at **37.8%**, above the 35% target |
+| $ | "Suppliers raise prices quietly." | **Overview → Price changes** | Oat milk **$3.20 → $3.50 (+9.4%)** on bill MD-2041, with the three oat drinks it affects. Click Oat milk to see its price history |
+| T | "Nobody types sales. The till already knows." | **Import till sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | 3 drinks marked *Menu item* (12 Oat lattes use 3 cartons of oat milk) and 4 products matched: **55 items / $296.04**. *Blueberry muffin* is flagged and skipped |
+| | | **Record 55 units sold** | Back on Overview: stock is down and profit is up. Upload the same file again → *This exact report was already recorded* |
 | W | "Waste is the other half of the problem." | **Scan & record → Waste** → type **SKU-013** (Croissants) → qty **2**, from **B-04**, reason **Expired** → *Review waste* → *Confirm waste* | The confirm page shows the write-off value at cost. Then **Overview → Thrown away** includes the croissants. Waste never counts as a sale, so it doesn't inflate reorder suggestions |
 | P | "Ready to send to the supplier." | **Purchase orders → Order #0001** | **Download PDF** gives a printable purchase order. **Email supplier** opens your mail app with the order already written to `orders@midwest.test` |
 | B | "It reads real product barcodes too." | Before class: **Products → Oat milk → Edit details → Barcode**, then type or scan the barcode of a real carton you bring (a USB barcode scanner types it for you) → *Save*. In class: **Scan & record → Sell → Start camera** → hold up the carton | It jumps straight to *Record a sale* for Oat milk. EAN-13, UPC-A, EAN-8 and Code 128 work, and so do StockSense QR labels |
@@ -53,6 +55,8 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 - **Port busy:** the Mac launcher picks the next free port automatically and prints it.
 
 ## Likely questions
+
+- *How do recipes take fractions off whole cartons?* Each product keeps the part-carton used so far. 6 lattes × 0.25 = 1.5 cartons: 1 carton comes off stock now, and the 0.5 carries to the next sale.
 
 - *Why would a café pay for this?* See `docs/business-case.md`: competitors start around $200/month plus setup; StockSense aims at $29/month, and the pilot plan says how we'd prove it.
 - *How is gross profit calculated?* Units sold × (sale price − today's product cost), for the selected dates. Slow stock = units beyond 30 days of sales, at cost. Sales at risk = units short before a delivery ordered today arrives (supplier lead time), at selling price. See `money_insights` in `app/services/reporting.py`.

@@ -234,6 +234,9 @@ def receive_document(actor,op,payload):
         grouped[pair][1]+=line['quantity']
     for (pid,location),(product,qty) in sorted(grouped.items()):
         move(actor,op,product,location,qty,f'Import #{draft.id} · {supplier.name} · {draft.data["metadata"]["reference"]}', 'document_receipt')
+    from .prices import record
+    for product,line in lines:  # supplier charged a new price? update the catalog cost and keep the history
+        record(actor,product,line.get('cost_cents'),supplier.id,f'Bill {draft.data["metadata"]["reference"] or "#"+str(draft.id)} · {supplier.name}')
     draft.status='received';draft.finalized_at=now()
     return {'draft_id':draft.id,'lines':len(lines)}
 

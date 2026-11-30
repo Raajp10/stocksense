@@ -91,6 +91,8 @@ def create_app(config=None):
     app.register_blueprint(catalog_import)
     from .sales_import import sales_import
     app.register_blueprint(sales_import)
+    from .menu import menu
+    app.register_blueprint(menu)
     from .cli import register_commands
     register_commands(app)
 
@@ -118,7 +120,7 @@ def create_app(config=None):
         from .models import Store
         store = db.session.get(Store, current_user.store_id)
         today = datetime.now(ZoneInfo(store.timezone))
-        return {'low_stock_count': count or 0, 'store_name': store.name,
+        return {'low_stock_count': count or 0, 'store_name': store.name, 'store_timezone': store.timezone,
                 'today_label': today.strftime('%A, %B ') + str(today.day)}
 
     @app.template_filter("localtime")
@@ -128,6 +130,11 @@ def create_app(config=None):
         from zoneinfo import ZoneInfo
         local = value.replace(tzinfo=tz.utc).astimezone(ZoneInfo(zone))
         return local.strftime('%b %d, ') + local.strftime('%I:%M %p').lstrip('0')
+
+    @app.template_filter("amount")
+    def amount(milli):
+        """Jinja filter: recipe thousandths -> '0.25', 1000 -> '1'."""
+        return f"{milli / 1000:.3f}".rstrip("0").rstrip(".")
 
     @app.template_filter("money")
     def money(cents):

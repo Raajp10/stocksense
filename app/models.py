@@ -76,6 +76,7 @@ class Product(Scoped, db.Model):
     image_key = db.Column(db.String(100))
     qr_token = db.Column(db.String(32), nullable=False, unique=True, default=token)
     barcode = db.Column(db.String(48))  # manufacturer EAN/UPC/Code 128 printed on the package (optional)
+    usage_carry = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # thousandths of a unit used by recipes but not yet taken off stock
     category = db.Column(db.String(60), nullable=False, default="General")
     unit = db.Column(db.String(30), nullable=False, default="unit")
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
@@ -145,6 +146,7 @@ class Sale(Scoped, db.Model):
     actor_id = db.Column(db.Integer, nullable=False)
     operation_id = db.Column(db.Integer, nullable=False, unique=True)
     effective_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
+    menu_sale_id = db.Column(db.Integer, nullable=True, index=True)  # set when this is an ingredient used by a sold menu item (price 0)
     __table_args__ = (
         CheckConstraint("quantity > 0 AND price_cents >= 0"),
         ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
@@ -330,4 +332,69 @@ class CountSessionLine(Scoped, db.Model):
         ForeignKeyConstraint(["store_id", "session_id"], ["count_session.store_id", "count_session.id"]),
         ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
         ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
+    )
+
+
+class MenuItem(Scoped, db.Model):
+    """Something the till sells (e.g. 'Oat latte'), made from catalog products via RecipeLine rows."""
+    name = db.Column(db.String(120), nullable=False)
+    category = db.Column(db.String(60), nullable=False, default="Drinks")
+    price_cents = db.Column(db.Integer, nullable=False, default=0)
+    archived = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=now)
+    lines = db.relationship("RecipeLine", primaryjoin="and_(MenuItem.store_id==RecipeLine.store_id, MenuItem.id==RecipeLine.menu_item_id)",
+                            foreign_keys="[RecipeLine.store_id, RecipeLine.menu_item_id]", cascade="all, delete-orphan", order_by="RecipeLine.id")
+    __table_args__ = (UniqueConstraint("store_id", "id"), UniqueConstraint("store_id", "name"), CheckConstraint("price_cents >= 0"))
+
+    @property
+    def cost_cents(self):
+        """What one serving costs to make at today's product costs (may be fractional cents)."""
+        return sum(line.milli * line.product.cost_cents for line in self.lines) / 1000
+
+
+class RecipeLine(Scoped, db.Model):
+    """One ingredient of a menu item. `milli` = thousandths of the product's unit (250 = 0.25 carton)."""
+    menu_item_id = db.Column(db.Integer, nullable=False)
+    product_id = db.Column(db.Integer, nullable=False)
+    milli = db.Column(db.Integer, nullable=False)
+    product = db.relationship("Product", foreign_keys="[RecipeLine.store_id, RecipeLine.product_id]", viewonly=True)
+    __table_args__ = (
+        UniqueConstraint("menu_item_id", "product_id"), CheckConstraint("milli > 0"),
+        ForeignKeyConstraint(["store_id", "menu_item_id"], ["menu_item.store_id", "menu_item.id"]),
+        ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
+    )
+
+
+class MenuSale(Scoped, db.Model):
+    """Menu items sold (from a till import). Ingredients are taken off stock as price-0 Sale rows linked by menu_sale_id."""
+    menu_item_id = db.Column(db.Integer, nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    price_cents = db.Column(db.Integer, nullable=False)
+    cost_cents = db.Column(db.Integer, nullable=False)  # ingredient cost of the whole line, at the time of sale
+    actor_id = db.Column(db.Integer, nullable=False)
+    operation_id = db.Column(db.Integer, nullable=False, unique=True)
+    effective_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
+    menu_item = db.relationship("MenuItem", foreign_keys="[MenuSale.store_id, MenuSale.menu_item_id]", viewonly=True)
+    __table_args__ = (
+        CheckConstraint("quantity > 0 AND price_cents >= 0 AND cost_cents >= 0"),
+        ForeignKeyConstraint(["store_id", "menu_item_id"], ["menu_item.store_id", "menu_item.id"]),
+        ForeignKeyConstraint(["store_id", "actor_id"], ["user.store_id", "user.id"]),
+        ForeignKeyConstraint(["store_id", "operation_id"], ["operation.store_id", "operation.id"]),
+    )
+
+
+class PriceChange(Scoped, db.Model):
+    """A supplier charged a different unit cost than the catalog had; the catalog cost was updated to the new one."""
+    product_id = db.Column(db.Integer, nullable=False)
+    supplier_id = db.Column(db.Integer, nullable=True)
+    old_cents = db.Column(db.Integer, nullable=False)
+    new_cents = db.Column(db.Integer, nullable=False)
+    source = db.Column(db.String(200), nullable=False, default="")
+    created_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
+    product = db.relationship("Product", foreign_keys="[PriceChange.store_id, PriceChange.product_id]", viewonly=True)
+    supplier = db.relationship("Supplier", foreign_keys="[PriceChange.store_id, PriceChange.supplier_id]", viewonly=True)
+    __table_args__ = (
+        CheckConstraint("old_cents >= 0 AND new_cents >= 0"),
+        ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
+        ForeignKeyConstraint(["store_id", "supplier_id"], ["supplier.store_id", "supplier.id"]),
     )

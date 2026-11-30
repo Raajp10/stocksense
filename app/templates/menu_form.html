@@ -1,0 +1,27 @@
+{# menu_form.html: Create or edit a menu item and its recipe (product + amount per serving). -#}
+{% extends 'base.html' %}
+{% block content %}
+<a class="back-link" href="{{url_for('menu.index')}}">← Menu &amp; recipes</a>
+<div class="page-heading"><div><span class="eyebrow">One serving</span><h1>{{item.name if item else 'Add menu item'}}</h1>
+<p class="muted">Use the name exactly as your till prints it, so till imports match it.</p></div></div>
+<div class="detail-grid menu-form-grid">
+<section class="panel"><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<div class="form-grid"><label class="full">Name on the till<input class="form-control" name="name" value="{{values.name}}" maxlength="120" required></label>
+<label>Category<input class="form-control" name="category" value="{{values.category}}" maxlength="60"></label>
+<label>Menu price ($)<input class="form-control" name="price" value="{{values.price}}" inputmode="decimal" required></label></div>
+<h2 class="mt-2">Recipe</h2><p class="small muted">Amount per serving in the product's unit. Decimals are fine: 0.25 carton, 0.018 kg.</p>
+<div class="recipe-rows">{% for pid,amount in lines %}<div class="recipe-row">
+<select class="form-select" name="product_id" aria-label="Ingredient {{loop.index}}"><option value="">Choose a product…</option>{% for p in products %}<option value="{{p.id}}" {{'selected' if pid|string==p.id|string}}>{{p.name}} ({{p.unit}})</option>{% endfor %}</select>
+<input class="form-control" name="amount" value="{{amount}}" inputmode="decimal" aria-label="Amount of ingredient {{loop.index}}">
+</div>{% endfor %}</div>
+<div class="button-row"><button class="btn btn-primary">Save menu item</button><a class="btn btn-outline-secondary" href="{{url_for('menu.index')}}">Cancel</a></div></form>
+{% if item and not item.archived %}<form class="mt-4" method="post" action="{{url_for('menu.archive_item',ident=item.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-outline-danger">Archive menu item</button></form>{% endif %}</section>
+<section class="panel">{% if costed %}<h2>What one serving costs</h2>
+<table class="table"><tbody>{% for l in item.lines %}<tr><td>{{l.product.name}}</td><td class="text-end">{{l.milli|amount}} {{l.product.unit}} × {{l.product.cost_cents|money}}</td><td class="text-end">{{(l.milli*l.product.cost_cents/1000)|round|int|money}}</td></tr>{% endfor %}
+<tr><th>Cost to make</th><td></td><th class="text-end">{{costed.cost|money}}</th></tr>
+<tr><th>Menu price</th><td></td><th class="text-end">{{item.price_cents|money}}</th></tr>
+<tr><th>Profit per serving</th><td></td><th class="text-end {{'text-danger' if costed.loss else 'positive'}}">{{costed.profit|money}}</th></tr></tbody></table>
+{% if costed.food_cost is not none %}<p class="mt-3">Food cost <span class="badge {{'warning' if costed.high else 'soft'}}">{{costed.food_cost}}%</span>{% if costed.high %} · above the usual {{target}}% target. Raise the price or use less of the expensive ingredient.{% endif %}</p>{% endif %}
+{% else %}<h2>How costing works</h2><p class="muted">After you save, this panel shows the cost of each ingredient, the cost to make one serving, the profit and the food-cost %. Costs follow your product costs, which update when a supplier bill shows a new price.</p>{% endif %}</section>
+</div>
+{% endblock %}

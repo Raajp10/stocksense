@@ -30,7 +30,7 @@ Chapter 2 — Problem Definition and Requirements Analysis: users, functional sc
 
 Chapter 3 — Software Design and Architecture: component diagram, entity model, transactional consistency and calendar-based calculations.
 
-Chapter 4 — Implementation: catalog and media, QR workflows, inventory services, purchase orders, dashboard and exports, till sales import and money insights.
+Chapter 4 — Implementation: catalog and media, QR workflows, inventory services, purchase orders, dashboard and exports, till sales import, money insights, menu recipes and supplier price changes.
 
 Chapter 5 — Testing and Results: automated evidence, concurrency and rollback testing, interface screenshots, installation and release verification.
 
@@ -323,6 +323,22 @@ The owner dashboard now answers three money questions. Gross profit is units sol
 These figures are deliberately simple and explained on screen. Profit uses current cost rather than historical cost, and demand during stockouts is understated by recorded sales, so "sales at risk" is a conservative estimate. A one-page business case (docs/business-case.md) sets out the target customer, a proposed $29 per location monthly price against competitors that start near $200, a four-week three-café pilot with measurable outcomes, and the main risks.
 
 ---PAGE---
+# Chapter 4: Implementation
+## 4.10 Menu recipes and supplier price changes
+
+A comparison with paid tools (MarketMan, WISK and Square's inventory add-on) showed two features a café needs that were missing. A café till sells drinks, not cartons of milk, so till sales could not reduce ingredient stock. And supplier price rises went unnoticed because catalog costs were only changed by hand.
+
+[[screenshot:menu-recipes.png]]
+
+Figure 9. Actual Menu & recipes page on the demo data. Each menu item lists its recipe, cost to make at current product costs, profit per serving and food-cost percentage; the oat hot chocolate is highlighted above the 35% target.
+
+A menu item stores a price and recipe lines. Each line holds a product and an amount in thousandths of that product's unit, so 0.25 carton is stored exactly as the integer 250. Cost to make, profit and food-cost percentage are calculated from current product costs whenever the page is shown.
+
+The till import now matches unknown item names against menu items. For a menu line it records a MenuSale with the price and the ingredient cost at that moment, then uses each ingredient. Stock stays in whole units: every product keeps a usage carry of thousandths used but not yet removed. Six lattes at 0.25 carton use 1.5 cartons, so one carton leaves stock and 0.5 is carried to the next import. The ingredient movements are recorded as zero-price sales linked to the menu sale, so reorder averages include real ingredient demand while revenue and profit count each drink once. The preview checks the combined whole-unit need, including the carry, against stock before anything is saved.
+
+When a supplier bill or purchase order is received at a unit cost different from the catalog, the same transaction updates the product cost and writes a PriceChange row with the old and new cost, supplier and source. The owner dashboard lists changes from the last 30 days with the percentage and the menu items whose cost moved, and each product page shows its price history. Live POS API links, accounting integration and scale hardware were left out because they need third-party accounts or devices.
+
+---PAGE---
 # Chapter 5: Testing and Results
 ## 5.1 Test strategy and execution evidence
 
@@ -336,7 +352,7 @@ The fixture creates an empty schema through Alembic, two stores, owner/staff acc
 
 The browser fixture runs a local threaded HTTP server and a real browser. It covers sale, transfer, draft/approval/receipt, catalog setup, photo upload, staff settings, mobile overflow and camera-denial fallback. A generated video stream contains an actual product QR image, allowing the real decoder to locate and parse it. This verifies software decoding behavior while explicitly excluding physical camera optics.
 
-The current release passed 223 automated tests: 203 service/configuration/HTTP/OCR/Gemini/Excel/waste/barcode/till-sales/money cases on both SQLite and PostgreSQL, plus 20 Playwright browser workflows, including a synthetic camera stream showing a drawn EAN-13 barcode and a till-report import followed by the dashboard money panel. An earlier crawl of every reachable page as owner and staff (208 page visits) found no server, script, image or layout errors including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
+The current release passed 234 automated tests: 213 service/configuration/HTTP/OCR/Gemini/Excel/waste/barcode/till-sales/money/menu/price cases on both SQLite and PostgreSQL, plus 21 Playwright browser workflows, including a synthetic camera stream showing a drawn EAN-13 barcode, a till-report import followed by the dashboard money panel, and building a recipe. An earlier crawl of every reachable page as owner and staff (208 page visits) found no server, script, image or layout errors including Ask StockSense and the quick bill flow. A separate bill-reading benchmark compared six OCR engine setups on 63 generated bills with known answers and 40 real SROIE receipts [11]; the selected PP-OCRv6 with PP-OCRv4 fallback reads 99.1% of line items exactly, compared with 71.8% before. Test commands and limitations are preserved in docs/test-results.md. A configured GitHub workflow alone is not reported as a passed hosted run. The release checklist records hosted CI, public access and deployment checks using their own evidence rather than inferring them from local execution.
 
 ---PAGE---
 # Chapter 5: Testing and Results

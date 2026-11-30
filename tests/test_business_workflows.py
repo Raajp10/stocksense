@@ -120,6 +120,11 @@ def test_import_is_read_only_until_confirmed_and_received_once(app,owner):
     assert execute(owner,'document_receipt',payload,token)['duplicate']
     with pytest.raises(DomainError): execute(owner,'document_receipt',payload,key())
     assert quantity(1,1)==20 and quantity(1,tea.id)==6 and reconciliation(1)==[]
+    from app.models import PriceChange
+    changes=db.session.scalars(select(PriceChange).where(PriceChange.store_id==1)).all()
+    oat=db.session.get(Product,1)
+    expected=[c for c in changes if c.product_id==1]
+    assert all(c.new_cents==oat.cost_cents for c in expected) and all(c.product_id!=tea.id for c in changes)
 
 
 def test_import_atomic_failure_no_new_product_or_partial_stock(app,owner,monkeypatch):
