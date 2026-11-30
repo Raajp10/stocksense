@@ -133,6 +133,15 @@ def extract_document(data, filename):
             return f'Supplier: {name or address}\nEmail: {address}\nSubject: {message.get("Subject", "")}\n{content}'[:MAX_TEXT]
         except Exception as exc:
             raise DomainError('Email file could not be read. Paste the message text instead.') from exc
+    if extension=='.xlsx' or (data[:2]==b'PK' and extension not in ('.jpg','.jpeg','.png','.webp')):
+        # Supplier bill or order exported to Excel: first sheet becomes a tab table for the normal parser.
+        from .catalog_import import read_rows
+        rows=read_rows(data,filename or 'bill.xlsx')
+        cell=lambda v:'' if v is None else (str(int(v)) if isinstance(v,float) and v.is_integer() else f'{v:.2f}' if isinstance(v,float) else ' '.join(str(v).split()))
+        lines=['\t'.join(cell(v) for v in row).rstrip('\t') for row in rows]
+        # "Total:" style label cells next to a number read as "Total: 12.00".
+        lines=[re.sub(r'^\t*([A-Za-z][A-Za-z ]{1,25}:?)\t+(\$?[\d.,]+)$',lambda m:m.group(1).rstrip(':')+': '+m.group(2),l) for l in lines]
+        return '\n'.join(l for l in lines if l.strip())[:MAX_TEXT]
     if extension in ('.txt','.csv','.html','.htm'):
         text=data.decode('utf-8-sig',errors='replace')
         if extension in ('.html','.htm'):

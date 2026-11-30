@@ -16,8 +16,17 @@ from .services.inventory import execute, reconciliation
 from .services.reorder import utc_bounds
 
 
-def fixture_photo(directory, index, name):
-    """Original geometric package illustrations generated locally, no external assets."""
+SEED_IMAGES=Path(__file__).parent/'seed_images'
+
+
+def fixture_photo(directory, index, name, sku=None):
+    """Product photo for the demo seed: app/seed_images/<SKU>.jpg if present, else a drawn package illustration."""
+    key=f'{index+1:032x}.jpg'
+    photo=SEED_IMAGES/f'{sku}.jpg' if sku else None
+    if photo and photo.exists():
+        with Image.open(photo) as image:
+            image.convert('RGB').save(Path(directory)/key,'JPEG',quality=88)
+        return key
     colors=[('#e4e8d5','#6d8150'),('#e4ddce','#8e7755'),('#e5d8cd','#aa7b59'),('#dce6df','#628674')]
     bg,fg=colors[index%len(colors)]
     image=Image.new('RGB',(480,400),bg)
@@ -32,7 +41,6 @@ def fixture_photo(directory, index, name):
     for n,word in enumerate(words[:3]):
         draw.text((180,195+n*22),word[:13],fill='white',font_size=17)
     draw.text((202,293),'1 UNIT',fill=fg,font_size=17)
-    key=f'{index+1:032x}.jpg'
     image.save(Path(directory)/key,quality=90)
     return key
 
@@ -68,7 +76,7 @@ def seed(app, reference=None):
             category='Dairy alternatives' if i<3 else 'Supplies' if i<6 else 'Pantry',
             unit='carton' if i<3 else 'unit',cost_cents=350 if i==0 else 80+(i*37)%600,
             price_cents=550 if i==0 else 150+(i*53)%1000,reorder_level=5 if i==0 else 10,
-            created_at=created,image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name))
+            created_at=created,image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name,'OAT-001' if i==0 else f'SKU-{i+1:03}'))
         db.session.add(p);products.append(p)
     db.session.commit()
     for i,p in enumerate(products):
