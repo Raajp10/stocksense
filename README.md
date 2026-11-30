@@ -34,7 +34,8 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 
 ## Features
 
-- Whole-list receipt/email importing: photos, text/scanned PDFs, CSV, `.eml`, HTML and pasted text; editable supplier/product matching; review before receiving.
+- Import products from Excel (.xlsx) or CSV: preview with per-row errors, then create/update all at once (prices, reorder levels, suppliers, opening stock). Template download included.
+- Whole-list receipt/email importing (photos, PDF, Excel, CSV, email): photos, text/scanned PDFs, CSV, `.eml`, HTML and pasted text; editable supplier/product matching; review before receiving.
 - Annual/cycle count sheets covering many products and locations, assignment, blind staff counts, saved progress, owner variance approval and recounts.
 - Visual product cards, category navigation, status/location filters, sorting, compact table option and direct stock actions.
 - Owner/staff sign-in, server-side permissions, store isolation and CSRF protection.
