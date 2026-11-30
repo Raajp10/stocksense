@@ -31,7 +31,7 @@ def test_square_report_preview_combines_rows_and_skips_unknown_items(app):
     (line,) = result['lines']
     assert (line['product'], line['quantity'], line['unit_cents'], line['stock']) == ('Oat milk', 3, 550, 8)
     assert result['problems'] == 1 and not result['blocked'] and result['revenue_cents'] == 1650
-    assert any('Not in your product list' in e for r in result['rows'] for e in r['errors'])
+    assert any('Not in your products or menu' in e for r in result['rows'] for e in r['errors'])
 
 
 def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, owner):
@@ -52,7 +52,7 @@ def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, own
 def test_more_sold_than_in_stock_is_blocked_and_nothing_is_saved(app, owner):
     data = b'Item,Qty,Price\nOat milk,9,5.50\n'
     result = preview(1, read_rows(data, 'till.csv'), data)
-    assert result['blocked'] and 'Only 8' in result['lines'][0]['error']
+    assert result['blocked'] and 'only 8' in result['lines'][0]['error']
     before = db.session.scalar(select(func.count(Sale.id)))
     with pytest.raises(DomainError, match='Not enough'):
         apply(owner, result['lines'], result['digest'], locs())
@@ -98,7 +98,7 @@ def test_money_insights_profit_slow_stock_and_sales_at_risk(app, owner):
     apply(owner, result['lines'], result['digest'], locs())
     m = report(1)['money']
     assert m['gross_profit'] == 6 * (550 - 350) and m['margin'] == pytest.approx(36.4)
-    assert m['earners'][0][1] == 1200
+    assert m['earners'][0]['cents'] == 1200
     # No completed-day sales yet -> all 2 remaining units count as slow stock; nothing at risk without history.
     assert m['tied_cents'] == 2 * 350 and m['tied'][0]['why'] == 'No sales in 14 days' and m['at_risk'] == []
 

@@ -13,7 +13,9 @@ An independent café or bakery with 1–3 locations. The owner does the ordering
 | "Do I have to type every sale?" | No. Upload the till's item-sales export; StockSense matches items, takes them off stock and blocks importing the same report twice | **Import till sales** |
 | "Do I have to type every delivery?" | No. Photo, PDF, email or spreadsheet bill is read locally (99.1% of line items exact in the benchmark), with a check screen before stock changes | **Receive & import** |
 | "What should I order today?" | A formula the owner can check: average daily sales × (lead + safety days) − stock − already ordered | **Reorder assistant** |
-| "Am I making money on it?" | Gross profit and margin for any dates, plus profit per unit on every product | **Overview → Where the money is**, product page |
+| "Am I making money on it?" | Gross profit and margin for any dates, profit per unit on every product, and cost, profit and food-cost % for every drink | **Overview → Where the money is**, product page, **Menu & recipes** |
+| "My till sells lattes, not milk." | Each menu item has a recipe (0.25 carton oat milk, 1 cup…). Importing latte sales takes the ingredients off stock | **Menu & recipes**, **Import till sales** |
+| "Did my supplier put prices up?" | A delivery at a new price updates the cost, keeps the history and lists the drinks it affects | **Overview → Price changes**, product page |
 | "Where is my cash stuck?" | Stock beyond 30 days of sales, valued at cost (the demo café has about $1,385 tied up, almost half of it in one product that hasn't sold in two weeks) | **Where the money is** |
 | "What will I lose if I don't order now?" | Sales at risk: units short before a delivery ordered today can arrive, at selling price | **Where the money is** |
 | "What did I throw away?" | Waste by reason (expired, damaged, spoiled), valued at cost, never counted as a sale | **Overview → Thrown away** |
@@ -29,6 +31,19 @@ An independent café or bakery with 1–3 locations. The owner does the ordering
 | WISK.ai | $249/month per location for one venue, $750 setup | Bar/restaurant focus |
 | Square for Retail Plus | $89/month per location | Retail POS, not café ordering |
 | Notebook / spreadsheet | Free | What most small cafés use today |
+
+**Feature gap check (what the paid tools have):**
+
+| Feature | MarketMan | WISK | Square add-on | StockSense |
+|---|---|---|---|---|
+| Recipe costing, food-cost %, menu margin | ✓ | ✓ | ✓ | ✓ **Menu & recipes** |
+| Till sales use recipe ingredients | ✓ (POS link) | ✓ (POS link) | ✓ | ✓ CSV/Excel till import |
+| Supplier price tracking and alerts | ✓ | ✓ | – | ✓ **Price changes** panel and product price history |
+| Invoice scanning | ✓ (20–50 scans/month) | ✓ (75/month) | ✓ | ✓ unlimited, local model |
+| Purchase orders, waste, counts, barcodes | ✓ | ✓ | ✓ | ✓ |
+| Live POS API connection | ✓ | ✓ | Square only | Not yet (CSV upload) |
+| Accounting / bill payment (QuickBooks, AP) | ✓ | – | – | Not planned for v1 |
+| Bluetooth scale, native phone app | – | ✓ | Square app | Not yet (web app works on phones) |
 
 **Positioning:** the tools that do this well start around $200/month plus setup, which is a lot for a one-location café. StockSense targets the gap between a free spreadsheet and those tools.
 

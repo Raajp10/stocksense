@@ -223,7 +223,12 @@ def product_detail(ident):
     history = db.session.execute(select(StockMovement, Location.code, User.name).join(
         Location, Location.id == StockMovement.location_id).join(User, User.id == StockMovement.actor_id).where(
         StockMovement.store_id == sid(), StockMovement.product_id == ident).order_by(StockMovement.id.desc()).limit(100)).all()
-    return render_template("product_detail.html", product=product, balances=balances, total=quantity(sid(),ident), history=history)
+    from .models import PriceChange
+    from .services.menu import affected_by
+    prices = db.session.scalars(select(PriceChange).where(PriceChange.store_id == sid(), PriceChange.product_id == ident)
+                                .order_by(PriceChange.created_at.desc(), PriceChange.id.desc()).limit(12)).all()
+    return render_template("product_detail.html", product=product, balances=balances, total=quantity(sid(),ident), history=history,
+                           prices=prices, used_in=affected_by(sid(), ident))
 
 
 @catalog.post("/products/<int:ident>/photo")

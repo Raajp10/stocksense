@@ -1,0 +1,23 @@
+{# menu.html: Owner's menu items with recipe cost, profit per serving and food-cost %. -#}
+{% extends 'base.html' %}
+{% block content %}
+<div class="page-heading"><div><span class="eyebrow">What each drink really earns</span><h1>Menu &amp; recipes</h1>
+<p class="muted">Tell StockSense what each menu item is made of. It works out the cost from today's product prices, and till imports of these items take the ingredients off stock.</p></div>
+<a class="btn btn-primary" href="{{url_for('menu.new')}}">Add menu item</a></div>
+{% if rows %}
+<section class="panel"><div class="table-responsive"><table class="table align-middle menu-table">
+<thead><tr><th>Menu item</th><th>Recipe</th><th class="text-end">Price</th><th class="text-end">Cost to make</th><th class="text-end">Profit</th><th class="text-end">Food cost</th></tr></thead>
+<tbody>{% for r in rows %}<tr>
+<td><a href="{{url_for('menu.edit',ident=r.item.id)}}"><strong>{{r.item.name}}</strong></a><small>{{r.item.category}}</small></td>
+<td class="small muted">{% for l in r.item.lines %}{{l.milli|amount}} {{l.product.unit}} {{l.product.name}}{{', ' if not loop.last}}{% endfor %}</td>
+<td class="text-end">{{r.item.price_cents|money}}</td><td class="text-end">{{r.cost|money}}</td>
+<td class="text-end {{'text-danger' if r.loss else 'positive'}}">{{r.profit|money}}</td>
+<td class="text-end">{% if r.food_cost is not none %}<span class="badge {{'warning' if r.high else 'soft'}}">{{r.food_cost}}%</span>{% else %}—{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+<p class="small muted mt-3">Food cost = ingredient cost ÷ menu price. Cafés usually aim for {{target}}% or less; items above it are highlighted. Costs update automatically when a supplier's price changes on a delivery.</p></section>
+{% else %}
+<section class="panel empty-state"><h2>No menu items yet</h2><p class="muted">Add your best seller first, for example <em>Oat latte</em>: 0.25 carton oat milk, 0.018 kg coffee beans, 1 cup, 1 lid.</p><a class="btn btn-primary" href="{{url_for('menu.new')}}">Add menu item</a></section>
+{% endif %}
+{% if archived %}<details class="panel"><summary>Archived menu items ({{archived|length}})</summary>{% for r in archived %}<div class="managed-row"><div><strong>{{r.item.name}}</strong></div>
+<form method="post" action="{{url_for('menu.archive_item',ident=r.item.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="restore" value="1"><button class="btn btn-sm btn-outline-secondary">Restore</button></form></div>{% endfor %}</details>{% endif %}
+{% endblock %}

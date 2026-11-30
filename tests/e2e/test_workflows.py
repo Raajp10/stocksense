@@ -436,3 +436,18 @@ def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
     expect(page.get_by_role('alert')).to_contain_text('Recorded 2 units sold')
     expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
     expect(page.get_by_text('Gross profit')).to_be_visible()
+
+
+def test_owner_builds_a_recipe_and_sees_its_cost(page,live_url):
+    login(page,live_url)
+    page.get_by_role('link',name='Menu & recipes').click()
+    page.get_by_role('link',name='Add menu item').first.click()
+    page.get_by_label('Name on the till').fill('Oat latte')
+    page.get_by_label('Menu price ($)').fill('5.25')
+    page.get_by_label('Ingredient 1',exact=True).select_option(label='Oat milk (unit)')
+    page.get_by_label('Amount of ingredient 1').fill('0.25')
+    page.get_by_role('button',name='Save menu item').click()
+    expect(page.get_by_role('alert')).to_contain_text('Saved Oat latte')
+    expect(page.get_by_text('16.7%')).to_be_visible()
+    page.get_by_role('link',name='Oat latte').click()
+    expect(page.get_by_text('Cost to make')).to_be_visible()

@@ -13,7 +13,7 @@
 <button class="btn btn-primary">Preview sales</button></form></section>
 <section class="panel"><h2>What StockSense reads</h2><p class="small muted">Columns can be in any order; common till names are recognized.</p>
 <table class="table table-sm small"><tbody>
-<tr><td>Item / SKU / Barcode</td><td>Matched to your products (SKU or barcode first, then exact name)</td></tr>
+<tr><td>Item / SKU / Barcode</td><td>Matched to your products (SKU or barcode first, then exact name), or to a menu item, whose recipe ingredients are taken off stock</td></tr>
 <tr><td>Qty / Items sold</td><td>Units sold</td></tr>
 <tr><td>Date</td><td>Sale day (blank = today)</td></tr>
 <tr><td>Price or Gross sales</td><td>Unit price, or total ÷ qty (blank = your product price)</td></tr>
@@ -29,9 +29,9 @@
 <div class="table-responsive"><table class="table table-sm align-middle">
 <thead><tr><th>Day</th><th>Product</th><th class="text-end">Sold</th><th class="text-end">Unit price</th><th class="text-end">Sales</th><th class="text-end">In stock now</th><th>Notes</th></tr></thead>
 <tbody>{% for l in result.lines %}<tr class="{{'table-danger' if l.error else ''}}">
-<td>{{l.day}}</td><td>{{l.product}}</td><td class="text-end">{{l.quantity}}</td><td class="text-end">{{l.unit_cents|money}}</td>
-<td class="text-end">{{(l.quantity * l.unit_cents)|money}}</td><td class="text-end">{{l.stock}}</td><td class="small text-danger">{{l.error or ''}}</td></tr>{% endfor %}
-{% for r in result.rows if r.errors %}<tr class="table-warning"><td>row {{r.row}}</td><td>{{r.name}}{% if r.code %} <span class="muted">({{r.code}})</span>{% endif %}</td><td class="text-end">{{r.quantity}}</td><td></td><td></td><td></td>
+<td class="nowrap">{{l.day}}</td><td>{{l.product}}{% if l.kind=="menu" %} <span class="badge soft">Menu item</span><small class="muted">Uses {{l.uses_text}}</small>{% endif %}</td><td class="text-end">{{l.quantity}}</td><td class="text-end">{{l.unit_cents|money}}</td>
+<td class="text-end">{{(l.quantity * l.unit_cents)|money}}</td><td class="text-end">{{l.stock if l.stock is not none else "—"}}</td><td class="small text-danger">{{l.error or ''}}</td></tr>{% endfor %}
+{% for r in result.rows if r.errors %}<tr class="table-warning"><td class="nowrap">row {{r.row}}</td><td>{{r.name}}{% if r.code %} <span class="muted">({{r.code}})</span>{% endif %}</td><td class="text-end">{{r.quantity}}</td><td></td><td></td><td></td>
 <td class="small">{% for e in r.errors %}<div>{{e}}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
 <div class="button-row sales-actions">
 {% if not result.blocked and result.lines %}<form method="post" action="{{url_for('sales_import.confirm')}}" class="sales-confirm"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}">
