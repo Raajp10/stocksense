@@ -25,6 +25,7 @@ QUESTION=re.compile(r'^\s*(how|what|which|when|did|do|does|show|list|tell|give|w
 def normalize_question(question):
     """Recover common missing spaces without rewriting arbitrary product names."""
     q=question.strip()
+    q=re.sub(r'(?i)^(showlowstock|lowstock)(?=from|last|past|previous)',r'\1 ',q)
     for pattern,replacement in [(r'(?i)\bshowlowstock\b','show low stock'),(r'(?i)\blowstock\b','low stock'),(r'(?i)\bfromlast(?=\b|\d)','from last'),(r'(?i)\b(stockhistory|storehistory)\b','stock history')]:
         q=re.sub(pattern,replacement,q)
     q=re.sub(r'(?i)\b(last|past|previous)(?=\d)',r'\1 ',q)
@@ -100,6 +101,11 @@ def parse_period(q,today):
     """Find a time period in the question. Returns a partial plan (period/start/end) or None."""
     custom=lambda a,b:{'period':'custom','start':a.isoformat(),'end':b.isoformat()}
     dates=re.findall(r'\b\d{4}-\d{2}-\d{2}\b',q)
+    try:
+        for value in dates: date.fromisoformat(value)
+    except ValueError as exc:
+        raise DomainError('Use valid calendar dates, for example 2026-11-01 to 2026-11-30.') from exc
+    if len(dates)>2: raise DomainError('Use one date or a start and end date.')
     if len(dates)==2: return {'period':'custom','start':dates[0],'end':dates[1]}
     if len(dates)==1:
         d=date.fromisoformat(dates[0]); return custom(d,d)
@@ -387,7 +393,8 @@ def answer(actor,question,context=None):
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     historical_low=local_plan(question,context,today)['tool']=='low_stock' and parse_period(question.casefold(),today)
-    if historical_low or re.search(r'(?:stock|store|inventory|movement) history|historical stock',question,re.I):
+    history_followup=context and context.get('history_mode') and re.search(r'^(and\b|what about\b|how about\b|same\b)',question,re.I)
+    if historical_low or history_followup or re.search(r'(?:stock|store|inventory|movement) history|historical stock',question,re.I):
         from .stock_history import answer_history
         return answer_history(actor,question,context)
     other_metric=re.search(r'waste|profit|margin|cost|price|revenue|value|stock|quantity|lead time',question,re.I)

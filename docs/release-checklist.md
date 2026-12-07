@@ -30,7 +30,7 @@
 - [ ] Attend December 9 demonstration in CLO 363.
 - [ ] Submit final PDF and direct public repository URL to BrightSpace by December 13, 11:59 p.m.
 
-Future dates are obligations, not tasks an automated implementation can certify in advance. Optional supplier email, PDF purchase orders, partial receipt, expiry/lot tracking and manufacturer barcodes are deliberately deferred.
+Future dates are obligations, not tasks an automated implementation can certify in advance. Supplier email drafts, PDF purchase orders and manufacturer barcodes are implemented. Partial purchase-order receipts and expiry/lot tracking remain outside the current MVP.
 
 ## October 29 expanded release
 
@@ -45,6 +45,15 @@ Future dates are obligations, not tasks an automated implementation can certify 
 
 - [x] Owner-only assistant with stock, locations, reorder explanations, depletion estimates and calendar sales rankings.
 - [x] Local Ollama interpretation verified using the existing `llama3.2:latest` model; no model weights included in the repository.
-- [x] Gemini function-call adapter implemented and fixture-tested; live Gemini inference still requires a private key.
+- [x] Gemini adapter and citation-checked RAG implemented, with live Gemini inference verified on the demo machine; private credentials stay in the local environment.
 - [x] Validated tool arguments, fixed provider endpoints, authenticated store scoping, no SQL/mutation tools, labeled fallback and escaped responses.
 - [x] Browser examples, follow-up dates, conversation reset, mobile layout and no-stock-write checks.
+
+## December 7 live-demo verification
+
+- [x] Citation-checked RAG for broader store questions, exact numerical analytics, source links and explicit unsupported-answer handling.
+- [x] Integrated barcode, bill, till-sales, waste, money-dashboard and purchase-order workflows.
+- [x] Greetings, missing-space low-stock questions and inventory-ledger history. Historical low-stock uses current configured thresholds; no saved threshold history is claimed.
+- [x] Published CI run 47882767331 passed service, PostgreSQL, browser, migration and reconciliation checks. Subsequent fixes receive a new CI run.
+- Remaining demo preparation: test the actual camera/device and rehearse with the owner/staff accounts.
+- Known product limits: OCR always requires review; no guarantee for arbitrary bill layouts; historical inventory follows recorded movement timestamps; no ML demand forecasting, external mailbox sync, batch expiry tracking or automatic order sending.

@@ -34,3 +34,43 @@ def test_historical_low_stock_reverses_future_changes(app,owner):
     assert db.session.scalar(select(func.count()).select_from(StockMovement))==before
     history=answer(owner,'show stock history last 20 days')
     assert history['engine']=='Inventory ledger'
+
+
+def test_history_reverses_later_delivery_and_preserves_followup(app,owner):
+    from app.services.inventory import execute
+    store=db.session.get(Store,owner.store_id)
+    today=datetime.now(ZoneInfo(store.timezone)).date()
+    # Ledger began before the requested window, then stock was replenished today.
+    for m in db.session.scalars(select(StockMovement).where(StockMovement.store_id==owner.store_id)):
+        m.created_at=datetime.combine(today-timedelta(days=25),datetime.min.time())
+    db.session.get(Product,1).reorder_level=10
+    db.session.commit()
+    execute(owner,'receipt',dict(product_id=1,location_id=2,quantity=10,reason='Replenished today'),'history_later_receipt_001')
+    result=answer(owner,'showlowstockfromlast20days')
+    row=next(r for r in result['rows'] if r[1]=='OAT-001')
+    assert row[2]=='19' and row[3]=='8'
+    assert row[6]==(today-timedelta(days=1)).isoformat()
+    previous=answer(owner,'and yesterday',result['context'])
+    assert previous['title']=='Low-stock history' and previous['rows'][0][2]=='1'
+    movements=answer(owner,'stock history today')
+    assert movements['rows'][0][2]=='B-04'
+    assert movements['rows'][0][4]=='+10'
+    assert all('Other' not in str(r) for r in movements['rows'])
+
+
+def test_invalid_date_is_friendly_in_page(signed_in):
+    response=signed_in.post('/ask',data={'question':'show low stock from 2026-99-99'})
+    assert response.status_code==200
+    assert b'Use valid calendar dates' in response.data
+
+
+def test_history_future_and_staff_rejected(app,owner):
+    import pytest
+    from app.services.common import DomainError
+    from app.services.stock_history import answer_history
+    from app.models import User
+    with pytest.raises(DomainError,match='future'):
+        answer(owner,'show low stock 2099-01-01')
+    staff=db.session.scalar(select(User).where(User.role=='staff'))
+    with pytest.raises(DomainError,match='owners'):
+        answer_history(staff,'stock history')

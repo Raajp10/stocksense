@@ -10,17 +10,20 @@ from .reorder import utc_bounds
 
 def answer_history(actor, question, context=None):
     from .ask import local_plan, date_range
+    from .common import DomainError
+    if not actor.active or actor.role!='owner':
+        raise DomainError('Ask StockSense is available to store owners.')
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     plan=local_plan(question,context,today)
+    if context and context.get('history_mode')=='low_stock' and plan['tool']=='help': plan['tool']='low_stock'
     start,end=date_range(plan,today)
     if end>today:
-        from .common import DomainError
         raise DomainError('Stock history cannot include future dates. Ask for a period ending today or earlier.')
     lo,hi=utc_bounds(start,end+timedelta(days=1),store.timezone)
     result=dict(title='Stock history',summary='',headers=[],rows=[],notes=[],links=[('Open products','/products')],
                 checked=datetime.now(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M'),timezone=store.timezone,
-                engine='Inventory ledger',fallback='',context=plan,total=0)
+                engine='Inventory ledger',fallback='',context={**plan,'history_mode':'low_stock' if plan['tool']=='low_stock' else 'movements'},total=0)
     products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id).order_by(Product.name)).all()
     named=[p for p in products if p.name.casefold() in question.casefold() or p.sku.casefold() in question.casefold()]
     if named: products=named
@@ -57,5 +60,7 @@ def answer_history(actor, question, context=None):
         result.update(title='Low-stock history',summary=f'{len(rows)} products at or below their configured reorder level at day end from {start} through {end}.',
                       headers=['Product','SKU','Low-stock days','Minimum units','Reorder level','First low day','Last low day'],rows=rows[:20],total=len(rows))
         result['notes']+=['Reconstructed from recorded inventory movements across all locations, using current configured reorder levels; historical threshold settings are not saved. Only days from each product’s first ledger entry are covered. Intraday shortages and unrecorded events are excluded.']
+    if end==today: result['notes'].append('Today is still in progress: its balance is current stock, not a final closing balance.')
+    result['notes'].append('Movement history uses the time stock changes were recorded. Backdated till sales appear in sales reports on their sale dates, but change the inventory ledger when imported.')
     result['notes'].append('Dates use '+store.timezone+'. History reflects recorded events, not events that were never entered. Showing up to 20 results.')
     return result

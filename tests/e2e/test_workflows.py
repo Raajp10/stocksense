@@ -530,3 +530,20 @@ def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
     expect(page.get_by_role('alert')).to_contain_text('Recorded 2 units sold')
     expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
     expect(page.get_by_text('Gross profit')).to_be_visible()
+
+
+def test_assistant_greeting_compact_history_and_invalid_date(page,live_url):
+    login(page,live_url)
+    for question,title in [('hi','Hello! How can I help with your store?'),
+                           ('showlowstockfromlast20days','Low-stock history'),
+                           ('show stock history today','Stock history')]:
+        page.goto(live_url+'/ask')
+        page.get_by_label('Your question').fill(question)
+        page.get_by_role('button',name='Ask StockSense',exact=False).click()
+        expect(page.get_by_role('heading',name=title,exact=True)).to_be_visible()
+    expect(page.locator('main')).to_contain_text('A-02')
+    page.get_by_label('Ask a follow-up or a new question').fill('low stock 2026-99-99')
+    page.get_by_role('button',name='Ask StockSense',exact=False).click()
+    expect(page.locator('main')).to_contain_text('Use valid calendar dates')
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

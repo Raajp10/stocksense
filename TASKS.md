@@ -40,3 +40,14 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] Excel/CSV product import (preview → confirm, atomic, opening stock), Excel supplier bills, 18 product photos in demo seed; 191 tests pass.
 - [x] Audit: waste tracking, needs-attention alerts + badge, PO PDF + supplier email, realistic demo data, local times, package barcodes (EAN/UPC/Code 128).
 - [x] Retailer/investor pass: till sales import (Square/Toast/Clover CSV/Excel, duplicate-report protection), "Where the money is" dashboard (gross profit, slow-stock cash, sales at risk), per-unit margin, docs/business-case.md (customer, pricing vs competitors, 4-week pilot, risks).
+
+## December 7 live-demo completion
+
+- [x] Store-scoped retrieval with citation-checked Gemini/local-model selections and evidence-only fallback.
+- [x] Bottom-seller ranking and independent-question date handling.
+- [x] Greetings, compact low-stock questions and ledger-based low-stock/movement history.
+- [x] Current main features integrated without losing existing catalogue, barcode or bill fixes; both barcode migration histories reconciled.
+- [x] Published combined CI verification passed (47882767331). New fixes are verified in subsequent runs.
+- [ ] Physical-device camera and owner/staff rehearsal remain manual follow-up. Hosted deployment remains deferred by the local-MVP scope.
+
+The course report is not updated in this completion pass, per Raaj’s instruction. The assistant retrieves recorded business facts and does not implement learned demand forecasting.
