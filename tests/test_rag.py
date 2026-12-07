@@ -130,3 +130,17 @@ def test_named_product_question_does_not_include_other_products(app,owner,monkey
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
     result=answer(owner,'Compare Oat milk cost and price')
     assert result['claims'] and 'Almond milk' not in json.dumps(seen)
+
+
+def test_new_question_with_and_does_not_inherit_old_report_period(app,owner,monkeypatch):
+    from app.services.ask import validate_plan
+    calls=[]
+    def model(q,previous,evidence):
+        calls.append(evidence)
+        return {'supported':True,'fact_ids':['P1.price'],'gap':'none'},'AI'
+    monkeypatch.setattr('app.services.rag.grounded_selection',model)
+    answer(owner,'Compare Oat milk cost and price')
+    old=validate_plan({'tool':'slow_sellers','period':'last_month'})
+    result=answer(owner,'Compare Oat milk cost and price',old)
+    assert result['context']['period']=='last_30_days'
+    assert len(calls)==1  # identical current evidence can safely reuse the interpretation

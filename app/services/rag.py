@@ -142,7 +142,7 @@ def answer_from_records(actor,question,context=None):
     previous=context.get('rag_question','') if context else ''
     followup=bool(re.search(r'^(and|what about|how about)|\b(it|that|those|them)\b',question,re.I))
     search=question+' '+previous if followup else question
-    facts,plan,store=collect(actor,search,context)
+    facts,plan,store=collect(actor,search,context if followup else None)
     # Do not let an answer about a named item drift to other retrieved products.
     products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id,Product.archived.is_(False))).all()
     named=[p for p in products if p.name.casefold() in search.casefold() or re.search(r'(?<!\w)'+re.escape(p.sku)+r'(?!\w)',search,re.I)]
