@@ -66,12 +66,12 @@ def rank(question,documents,limit=12):
     return [d for _,d in ranked[:limit]]
 
 
-def collect(actor,question,context=None):
+def collect(actor,question,context=None,prepared=None):
     """Build bounded, current evidence from this owner's store, plus app guidance."""
     from .ask import local_plan,date_range,money
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
-    plan=local_plan(question,context,today)
+    plan=prepared if prepared is not None else local_plan(question,context,today)
     start,end=date_range(plan,today);lo,hi=utc_bounds(start,end+timedelta(days=1),store.timezone)
     facts=[]
     def add(ident,title,url,text): facts.append({'id':ident,'title':title,'url':url,'text':text})
@@ -168,15 +168,15 @@ def verify_selection(raw,evidence):
     return ids
 
 
-def answer_from_records(actor,question,context=None):
+def answer_from_records(actor,question,context=None,prepared=None,select_model=True):
     """Retrieve, select evidence, verify citations, then render the original fact text."""
     from .ask import validate_plan
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     previous=context.get('rag_question','') if context else ''
     followup=bool(re.search(r'^(and|what about|how about)|\b(it|that|those|them)\b',question,re.I))
-    search=question+' '+previous if followup else question
-    facts,plan,store=collect(actor,search,context if followup else None)
+    search=(prepared.get('retrieval_query') or question) if prepared is not None else (question+' '+previous if followup else question)
+    facts,plan,store=collect(actor,search,context if followup else None,prepared=prepared)
     # Do not let an answer about a named item drift to other retrieved products.
     products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id,Product.archived.is_(False))).all()
     named=[p for p in products if p.name.casefold() in search.casefold() or re.search(r'(?<!\w)'+re.escape(p.sku)+r'(?!\w)',search,re.I)]
@@ -197,6 +197,9 @@ def answer_from_records(actor,question,context=None):
         context={**validate_plan(plan),'rag_question':question})
     if not evidence:
         result.update(title='I do not have evidence for that',summary='No relevant store records or StockSense guidance matched. Ask about your business records or provide more detail.')
+        return result
+    if not select_model:
+        result.update(title='Related records',summary='Retrieved evidence only; the AI did not interpret this request.',notes=[f'Retrieved {len(selected)} relevant facts. No generated answer or numerical query is being shown.'])
         return result
     try:
         # Cache only validated answers against the exact current evidence. Any stock,

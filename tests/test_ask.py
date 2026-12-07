@@ -253,3 +253,39 @@ def test_gemini_outage_keeps_retrieved_evidence(app,owner,monkeypatch):
     monkeypatch.setattr('app.services.rag.grounded_selection',down)
     result=answer(owner,'How is my oat milk doing?')
     assert result['sources'] and not result['claims'] and result['fallback']
+
+
+def test_gemini_plan_request_has_no_fields_gemini_rejects(app,monkeypatch):
+    """Gemini function declarations reject 'additionalProperties' with HTTP 400 (found in a live check)."""
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k')
+    sent=[]
+    def capture(url,payload,headers=None):
+        sent.append(payload)
+        return {'candidates':[{'content':{'parts':[{'functionCall':{'name':'query_store','args':{'tool':'reorder'}}}]}}]}
+    monkeypatch.setattr('app.services.ask_provider.post_json',capture)
+    with app.app_context():
+        plan,engine=model_plan('What should I reorder?',None,date(2026,12,7))
+    assert plan=={'tool':'reorder'} and engine.startswith('Gemini')
+    assert 'additionalProperties' not in json.dumps(sent[0]['tools'])
+
+
+def test_gemini_outage_still_gives_exact_figures_with_one_attempt(app,owner,monkeypatch):
+    """No classroom internet: Gemini-first mode falls back to the built-in interpreter once, with a notice."""
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k')
+    calls=[]
+    def down(*args):
+        calls.append(1);raise ProviderError('network unreachable')
+    monkeypatch.setattr('app.services.ask.model_plan',down)
+    result=answer(owner,'What should I reorder?')
+    assert len(calls)==1
+    assert result['title']=='Your reorder recommendations' and result['engine']=='Built-in interpreter'
+    assert result['fallback'] and 'network unreachable' not in json.dumps(result)
+
+
+def test_stock_value_question_leads_with_stock_value_not_revenue(app,owner):
+    """The suggested 'How much stock value do I have?' must answer with inventory value at cost."""
+    from app.services.inventory import quantity
+    expected=sum(quantity(1,p.id)*p.cost_cents for p in db.session.scalars(select(Product).where(Product.store_id==1)))
+    result=answer(owner,'How much stock value do I have?')
+    assert result['title']=='Stock value'
+    assert result['summary'].startswith(f'Your current stock is worth ${expected/100:,.2f}')

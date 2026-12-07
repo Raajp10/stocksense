@@ -8,14 +8,15 @@ from ..models import Store, Product, StockBalance, StockMovement, Location
 from .reorder import utc_bounds
 
 
-def answer_history(actor, question, context=None):
+def answer_history(actor, question, context=None,prepared=None):
     from .ask import local_plan, date_range
     from .common import DomainError
     if not actor.active or actor.role!='owner':
         raise DomainError('Ask StockSense is available to store owners.')
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
-    plan=local_plan(question,context,today)
+    plan=dict(prepared) if prepared is not None else local_plan(question,context,today)
+    if plan['tool']=='low_stock_history': plan['tool']='low_stock'
     if context and context.get('history_mode')=='low_stock' and plan['tool']=='help': plan['tool']='low_stock'
     start,end=date_range(plan,today)
     if end>today:

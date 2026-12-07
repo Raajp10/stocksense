@@ -34,14 +34,17 @@ def normalize_question(question):
 
 def is_write_request(question):
     """True for secrets/SQL/other-store requests, and for commands that would change data."""
-    return bool(FORBIDDEN.search(question) or (ACTION.search(question) and not QUESTION.search(question)))
+    action=ACTION.search(question)
+    command=bool(action and question[:action.start()].strip().casefold() in ('','please'))
+    return bool(FORBIDDEN.search(question) or (command and not QUESTION.search(question)))
 
 
 def validate_plan(plan):
     """Accept only known tools/periods and bounded values from a model (or the fallback); anything else is rejected."""
-    if not isinstance(plan,dict) or set(plan)-{'tool','product','period','start','end','limit','horizon'}: raise ProviderError('Invalid query fields.')
+    if not isinstance(plan,dict) or set(plan)-{'tool','product','period','start','end','limit','horizon','retrieval_query'}: raise ProviderError('Invalid query fields.')
     result={'tool':'help','product':'','period':'last_30_days','start':'','end':'','limit':5,'horizon':7,**plan}
     if result['tool'] not in TOOLS or result['period'] not in PERIODS: raise ProviderError('Unknown query.')
+    if 'retrieval_query' in result and (not isinstance(result['retrieval_query'],str) or len(result['retrieval_query'])>800): raise ProviderError('Invalid retrieval query.')
     for name in ['product','start','end']:
         if not isinstance(result[name],str) or len(result[name])>(120 if name=='product' else 10): raise ProviderError('Invalid query text.')
     for name,maximum in [('limit',20),('horizon',90)]:
@@ -226,7 +229,31 @@ def sales_coverage(store_id,timezone):
 def money(cents): return f'${cents/100:,.2f}'
 
 
-def answer(actor,question,context=None):
+FOLLOWUP=re.compile(r'^(?:and\b|what about\b|how about\b|why\b|what if\b)|\b(it|that|those|them|same)\b',re.I)
+
+
+def correct_model_plan(plan,question,context,today):
+    """Overrule a model's plan where the question states the answer explicitly.
+
+    Explicit wording (top/bottom N, a named period, a day horizon) always wins over the model's guess.
+    """
+    defaults=local_plan(question,context,today)
+    if plan['tool']=='help' and defaults['tool']!='help': plan=dict(defaults)  # model gave up; rules understood it
+    direction=ranking_direction(question)
+    if direction and plan['tool']!='greeting' and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I):
+        plan['tool']=direction
+    explicit_limit=re.search(r'\b(?:top|bottom|first|show|lowest|highest|best|worst|slowest|fastest)\s+(\d+)\b',question,re.I)
+    if explicit_limit: plan['limit']=max(1,min(20,int(explicit_limit.group(1))))
+    elif plan['limit']!=1: plan['limit']=5  # keep the model's 1 for a singular "which product…" question
+    if not re.search(r'\b(?:next|within|in)\s+\d+\s+days?',question,re.I): plan['horizon']=7
+    if defaults['period']!='last_30_days':
+        plan.update({k:defaults[k] for k in ('period','start','end')})
+    elif plan['tool'] in ('sales','top_sellers','slow_sellers') and not re.search(r'today|yesterday|month|week|day|year|since|between|from|\d{4}-',question,re.I):
+        plan.update(period='last_30_days',start='',end='')
+    return plan
+
+
+def answer(actor,question,context=None,prepared=None):
     """Run a validated, store-scoped analytics query and attach cited facts when enabled.
 
     Model output never supplies SQL or authoritative business prose.
@@ -234,33 +261,21 @@ def answer(actor,question,context=None):
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     question=question.strip()
-    followup=bool(re.search(r'^(?:and\b|what about\b|how about\b|why\b|what if\b)|\b(it|that|those|them|same)\b',question,re.I))
-    context=context if followup else None
+    context=context if FOLLOWUP.search(question) else None
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     fallback='';engine='Built-in interpreter'
     # Requests to change data, read secrets or run SQL never reach a model.
-    if is_write_request(question):
+    if prepared is not None:
+        plan,engine=prepared
+    elif is_write_request(question):
         plan=validate_plan({'tool':'help'})
     else:
         try:
             from flask import current_app
             if current_app.config['ASK_PROVIDER']=='builtin': raise ProviderError('Built-in mode')
             raw,engine=model_plan(question,context,today)
-            plan=validate_plan(raw)
-            defaults=local_plan(question,context,today)
-            if plan['tool']=='help' and defaults['tool']!='help': plan=dict(defaults)  # model gave up; rules understood it
-            direction=ranking_direction(question)
-            if direction and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I):
-                plan['tool']=direction
-            explicit_limit=re.search(r'\b(?:top|bottom|first|show|lowest|highest|best|worst|slowest|fastest)\s+(\d+)\b',question,re.I)
-            if explicit_limit: plan['limit']=max(1,min(20,int(explicit_limit.group(1))))
-            if not explicit_limit: plan['limit']=5
-            if not re.search(r'\b(?:next|within|in)\s+\d+\s+days?',question,re.I): plan['horizon']=7
-            if defaults['period']!='last_30_days':
-                plan.update({k:defaults[k] for k in ('period','start','end')})
-            elif plan['tool'] in ('sales','top_sellers','slow_sellers') and not re.search(r'today|yesterday|month|week|day|year|since|between|from|\d{4}-',question,re.I):
-                plan.update(period='last_30_days',start='',end='')
+            plan=correct_model_plan(validate_plan(raw),question,context,today)
         except ProviderError:
             from flask import current_app
             plan=local_plan(question,context,today);engine='Built-in interpreter'
@@ -332,6 +347,9 @@ def answer(actor,question,context=None):
             result.update(title=f'Sales · {span}',summary=summary,headers=['Product','SKU','Units sold','Recorded revenue','Share of revenue'],
                 rows=[[p.name,p.sku,str(u),money(r),f'{r/revenue:.0%}' if revenue else '–'] for p,u,r in sold_rows[:plan['limit']]],total=len(sold_rows))
             result['notes'].append(f'Current stock value at catalog cost: {money(value)}. Revenue uses saved sale prices; it is not profit, and unrecorded sales are not included.')
+            # "How much stock value do I have?" is about inventory on hand, so lead with that figure.
+            if re.search(r'\b(?:stock|inventory)\s+(?:value|worth)\b|\bvalue of (?:my |the )?(?:stock|inventory)\b|\bworth\b',question,re.I):
+                result.update(title='Stock value',summary=f'Your current stock is worth {money(value)} at catalog cost. '+summary)
         else:
             if tool=='top_sellers': ranked=[r for r in ranked if r[1]>0]
             result.update(title='Top sellers' if tool=='top_sellers' else 'Slowest sellers',summary=f'{len(ranked)} matching products. Ranked by recorded units sold, '+('lowest first (including zero sales).' if tool=='slow_sellers' else 'highest first.'),headers=['Product','SKU','Units sold','Recorded revenue'],rows=[[p.name,p.sku,str(units),money(revenue)] for p,units,revenue in ranked[:plan['limit']]],total=len(ranked))
@@ -396,6 +414,25 @@ def answer(actor,question,context=None):
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     question=normalize_question(question)
     if is_write_request(question): return _structured_answer(actor,question,context)
+    from flask import current_app
+    provider=current_app.config['ASK_PROVIDER']
+    gemini_reads_records=str(current_app.config.get('ASK_GEMINI_ANSWER','on')).lower() not in ('off','0','false','no')
+    # With ASK_GEMINI_ANSWER=off the owner chose to keep store records away from Gemini,
+    # so broad questions stay on local retrieval (keyword routing), as before.
+    if provider=='ollama' or (provider=='gemini' and gemini_reads_records):
+        return model_first_answer(actor,question,context)
+    return builtin_answer(actor,question,context)
+
+
+OFFLINE_NOTICE='The AI model could not answer this time. Using the built-in interpreter for this question.'
+
+
+def builtin_answer(actor,question,context=None,offline=False):
+    """Keyword routing used without a model, and as the safe fallback when the model is unreachable.
+
+    offline=True means the model already failed for this question: the numerical query uses the
+    local interpreter directly (no second network call) and the answer carries a fallback notice.
+    """
     if re.fullmatch(r'(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[!?. ]*',question,re.I):
         store=db.session.get(Store,actor.store_id)
         return dict(title='Hello! How can I help with your store?',summary='Ask about current stock, stock history, sales, suppliers or bills. Try “show low stock from last 20 days”.',headers=[],rows=[],notes=[],links=[],total=0,context={},engine='StockSense',fallback='',timezone=store.timezone,checked=datetime.now(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M'))
@@ -414,4 +451,40 @@ def answer(actor,question,context=None):
     if not ranking and not formula and (broad or (ranking_direction(question) and other_metric) or previous_rag or local_plan(question,context)['tool']=='help'):
         from .rag import answer_from_records
         return answer_from_records(actor,question,context)
+    if offline:
+        result=_structured_answer(actor,question,context,prepared=(local_plan(question,context,today),'Built-in interpreter'))
+        result['fallback']=OFFLINE_NOTICE
+        return result
     return _structured_answer(actor,question,context)
+
+
+def model_first_answer(actor,question,context=None):
+    """Gemini/local AI plans every request; validated tools retrieve authoritative facts."""
+    store=db.session.get(Store,actor.store_id)
+    today=datetime.now(ZoneInfo(store.timezone)).date()
+    # Reject invalid explicit dates before a network call; no keyword intent routing.
+    parse_period(question.casefold(),today)
+    # A new, independent question must not inherit the previous question's filters.
+    model_context=context if FOLLOWUP.search(question) else None
+    try:
+        raw,engine=model_plan(question,model_context,today)
+        plan=correct_model_plan(validate_plan(raw),question,model_context,today)
+        date_range(plan,today)
+    except ProviderError:
+        # Model unreachable (no internet, quota, bad key, invalid reply): the owner still gets
+        # exact figures from the built-in interpreter, with a notice saying so.
+        result=builtin_answer(actor,question,context,offline=True)
+        if not result.get('fallback'): result['fallback']=OFFLINE_NOTICE
+        return result
+    if plan['tool']=='greeting':
+        return dict(title='Hello! How can I help with your store?',summary='Ask in your own words about stock, sales, suppliers, bills or inventory history.',headers=[],rows=[],notes=[],links=[],total=0,context=plan,engine=engine,fallback='',timezone=store.timezone,checked=datetime.now(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M'))
+    if plan['tool'] in ('stock_history','low_stock_history'):
+        from .stock_history import answer_history
+        result=answer_history(actor,question,context,prepared=plan)
+        result['engine']=engine+' · inventory ledger'
+        rag(actor,store,today,question,result)
+        return result
+    if plan['tool'] in ('records','help'):
+        from .rag import answer_from_records
+        return answer_from_records(actor,question,context,prepared=plan)
+    return _structured_answer(actor,question,context,prepared=(plan,engine))
