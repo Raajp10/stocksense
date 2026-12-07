@@ -22,6 +22,15 @@ ACTION=re.compile(r'\b(delete|remove|update|change|set|insert|drop|truncate|appr
 QUESTION=re.compile(r'^\s*(how|what|which|when|did|do|does|show|list|tell|give|was|were|is|are|who|where|why|can you show)\b|\?\s*$',re.I)
 
 
+def normalize_question(question):
+    """Recover common missing spaces without rewriting arbitrary product names."""
+    q=question.strip()
+    for pattern,replacement in [(r'(?i)\bshowlowstock\b','show low stock'),(r'(?i)\blowstock\b','low stock'),(r'(?i)\bfromlast(?=\b|\d)','from last'),(r'(?i)\b(stockhistory|storehistory)\b','stock history')]:
+        q=re.sub(pattern,replacement,q)
+    q=re.sub(r'(?i)\b(last|past|previous)(?=\d)',r'\1 ',q)
+    return re.sub(r'(?i)(\d)(days?|weeks?|months?)\b',r'\1 \2',q)
+
+
 def is_write_request(question):
     """True for secrets/SQL/other-store requests, and for commands that would change data."""
     return bool(FORBIDDEN.search(question) or (ACTION.search(question) and not QUESTION.search(question)))
@@ -136,7 +145,7 @@ def local_plan(question,context=None,today=None):
     Understands months ("february", "feb 2026", "jan to mar"), this/last week/year, "last 90 days",
     typos in key words, and falls back sensibly: a time period alone -> sales; a product alone -> stock."""
     today=today or date.today()
-    q=re.sub(r'[^\w\s\-/?]',' ',question.casefold())
+    q=re.sub(r'[^\w\s\-/?]',' ',normalize_question(question).casefold())
     words=re.findall(r'[a-z0-9]+',q)
     plan={'tool':'help','product':'','period':'last_30_days','limit':5,'horizon':7}
     if is_write_request(question): return validate_plan(plan)
@@ -370,7 +379,17 @@ def answer(actor,question,context=None):
     """Use exact analytics for numerical lookups and open retrieval for broader questions."""
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
+    question=normalize_question(question)
     if is_write_request(question): return _structured_answer(actor,question,context)
+    if re.fullmatch(r'(hi|hello|hey|good morning|good afternoon|good evening|thanks|thank you)[!?. ]*',question,re.I):
+        store=db.session.get(Store,actor.store_id)
+        return dict(title='Hello! How can I help with your store?',summary='Ask about current stock, stock history, sales, suppliers or bills. Try “show low stock from last 20 days”.',headers=[],rows=[],notes=[],links=[],total=0,context={},engine='StockSense',fallback='',timezone=store.timezone,checked=datetime.now(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M'))
+    store=db.session.get(Store,actor.store_id)
+    today=datetime.now(ZoneInfo(store.timezone)).date()
+    historical_low=local_plan(question,context,today)['tool']=='low_stock' and parse_period(question.casefold(),today)
+    if historical_low or re.search(r'(?:stock|store|inventory|movement) history|historical stock',question,re.I):
+        from .stock_history import answer_history
+        return answer_history(actor,question,context)
     other_metric=re.search(r'waste|profit|margin|cost|price|revenue|value|stock|quantity|lead time',question,re.I)
     ranking=ranking_direction(question) and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I) and not other_metric
     formula=re.search(r'reorder|formula',question,re.I) and not re.search(r'compare|supplier|business',question,re.I)
