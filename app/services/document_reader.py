@@ -228,6 +228,21 @@ def standalone_total(lines,items_cents,extra_cents):
     return ''
 
 
+def standalone_tax(lines,items_cents,total_cents,other_cents):
+    """Handwritten bills sometimes lose the word "Tax": accept a lone amount equal to total - items - shipping + discount.
+
+    Only an exact match is used, so a stray number can never be guessed into a tax amount.
+    """
+    gap=total_cents-items_cents-other_cents
+    if not items_cents or gap<=0: return ''
+    for raw in lines:
+        if re.fullmatch(r'\$?\s*'+MONEY,raw.strip()):
+            value=amount(raw.strip().lstrip('$').strip())
+            if value and int(Decimal(value)*100)==gap:
+                return value
+    return ''
+
+
 def summary_label(name):
     """True for OCR noise or a misread Total/Tax label ("AX", "T0+01", "Totai") that must not become a product."""
     from difflib import SequenceMatcher
@@ -350,6 +365,10 @@ def parse_text(text):
         checks=inspect_document(metadata,unique)
         extra=sum(int(Decimal(metadata[k] or 0)*100)*(-1 if k=='discount' else 1) for k in ('tax','shipping','discount'))
         metadata['total']=standalone_total(lines,checks['items_cents'],extra)
+    if metadata['total'] and not metadata['tax'] and unique:
+        checks=inspect_document(metadata,unique)
+        other=sum(int(Decimal(metadata[k] or 0)*100)*(-1 if k=='discount' else 1) for k in ('shipping','discount'))
+        metadata['tax']=standalone_tax(lines,checks['items_cents'],int(Decimal(metadata['total'])*100),other)
     return {'validation':inspect_document(metadata,unique),'metadata':metadata,'lines':unique,'unparsed':unparsed[:100],
         'extraction':extraction,
         'warnings':['Recognition is a suggestion. Check every quantity, unit, cost and product match against the original.','Tax, shipping and discount are retained as document details; they are not inventory units.']}

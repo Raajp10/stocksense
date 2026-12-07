@@ -1,6 +1,6 @@
 """Turn a scanned or typed code into a product: StockSense QR label, SKU, or manufacturer barcode."""
 import re
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, func
 from ..extensions import db
 from ..models import Product
 from .common import DomainError
@@ -60,6 +60,10 @@ def resolve(store_id, value):
         product = db.session.scalar(base.where(Product.qr_token == value.rsplit(":", 1)[1]))
     elif re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", value) or BARCODE.fullmatch(value):
         product = db.session.scalar(base.where(Product.sku == value))
+        if not product:
+            # Staff often type SKUs in lower case ("oat-001"); accept that only when it names exactly one product.
+            matches = db.session.scalars(base.where(func.upper(Product.sku) == value.upper()).limit(2)).all()
+            product = matches[0] if len(matches) == 1 else None
         if not product and BARCODE.fullmatch(value):
             product = db.session.scalar(base.where(Product.barcode.in_(barcode_variants(value))))
         if not product and BARCODE.fullmatch(value):

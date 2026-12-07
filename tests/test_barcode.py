@@ -72,3 +72,17 @@ def test_archived_product_barcode_messages(app, owner, signed_in):
                 'supplier_id': first.supplier_id, 'reorder_level': 1, 'cost': '1.00', 'price': '2.00', 'barcode': '4006381333931'}
     page = signed_in.post('/products/1/edit', data=form).get_data(as_text=True)
     assert 'Rice 1kg (RICE-1)' in page and 'archived' in page
+
+
+def test_sku_typed_in_lower_case_is_found_only_when_unambiguous(app):
+    other = second_product(app)
+    with app.app_context():
+        store = db.session.get(Product, 1).store_id
+        sku = db.session.get(Product, 1).sku
+        assert resolve(store, f' {sku.lower()} ').id == 1
+        assert resolve(store, 'rice-1').id == other
+        db.session.add(Product(store_id=store, supplier_id=db.session.get(Product, 1).supplier_id, sku='rice-1', name='Rice (lower)'))
+        db.session.commit()
+        assert resolve(store, 'rice-1').name == 'Rice (lower)'  # exact SKU still wins
+        with pytest.raises(DomainError):
+            resolve(store, 'Rice-1')  # two SKUs differ only by case: refuse to guess

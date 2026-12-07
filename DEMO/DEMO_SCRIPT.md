@@ -30,19 +30,19 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 | | | **Import 8 products** | "7 new products, 1 updated, 114 opening units added". The new products appear in the library |
 | 8b | "Bills that come as spreadsheets work too." | Upload `6_supplier_bill.xlsx` → Add | Lakeshore Bakery LB-3307: Blueberry muffins 24, Banana bread 16, Butter croissants 30 |
 | 9 | "If a number is wrong, it can't silently add wrong stock." | Upload `4_tricky_handwritten_with_tax.jpg` → point out it read the **$8.57 tax** and the bill balances at **$130.97** → change *Chocolate Powder* quantity **6 → 7** (a misread) → tick → **Add** | **Blocked** in red: quantity × unit cost no longer matches the printed line total, and the items no longer add up to the bill total. Change it back to 6 and it adds. |
-| 10 | "The owner can just ask." | **Ask StockSense** → *What should I reorder?* | Reorder table with the same formula numbers |
+| 10 | "The owner can just ask." | **Ask StockSense** → *What should I reorder?* | After the deliveries above: **0 products** to reorder, because Oat milk is restocked. (Asked before step 5, it lists Oat milk **order 22**, the same formula numbers.) |
 | 11 | "Oat milk no longer needs ordering." | **Reorder assistant** | Oat milk **35** on hand → **0** suggested |
 | 12 | "Staff can't change prices or settings." | Sign out → sign in as **staff@stocksense.test** → open `/manage/staff` | **403 Forbidden** |
-| 13 | "Everything is tested automatically." | Open the GitHub repo → **Actions** tab | Green checks: 180+ tests on SQLite, PostgreSQL and a real browser |
+| 13 | "Everything is tested automatically." | Open the GitHub repo → **Actions** tab | Green checks: 290+ tests on SQLite, PostgreSQL and a real browser |
 
 ## Extra steps (new features, 3 minutes)
 
 | # | Say | Click | You should see |
 |---|---|---|---|
-| T | "Nobody types sales. The till already knows." | **Import till sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | 6 products matched, **37 units / $188.34**. *Blueberry muffin* is flagged as not in the product list and skipped |
+| T | "Nobody types sales. The till already knows." | **Import till sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | After step 8a: 7 products matched, **42 units / $205.84** (*Blueberry muffins* was added by the Excel import). If you skipped 8a: 6 matched, **37 units / $188.34**, and *Blueberry muffin* is flagged as not in the product list and skipped |
 | | | **Record 37 units sold** | Back on Overview: stock is down and profit is up. Upload the same file again → *This exact report was already recorded* |
 | W | "Waste is the other half of the problem." | **Scan & record → Waste** → type **SKU-013** (Croissants) → qty **2**, from **B-04**, reason **Expired** → *Review waste* → *Confirm waste* | The confirm page shows the write-off value at cost. Then **Overview → Thrown away** includes the croissants. Waste never counts as a sale, so it doesn't inflate reorder suggestions |
-| P | "Ready to send to the supplier." | **Purchase orders → Order #0001** | **Download PDF** gives a printable purchase order. **Email supplier** opens your mail app with the order already written to `orders@midwest.test` |
+| P | "Ready to send to the supplier." | **Purchase orders → Order #0001** (Midwest Dairy; the list shows newest first, so it is below #0002) | **Download PDF** gives a printable purchase order. **Email supplier** opens your mail app with the order already written to `orders@midwest.test` |
 | B | "It reads real product barcodes too." | Before class: **Products → Oat milk → Edit details → Barcode**, then type or scan the barcode of a real carton you bring (a USB barcode scanner types it for you) → *Save*. In class: **Scan & record → Sell → Start camera** → hold up the carton | It jumps straight to *Record a sale* for Oat milk. EAN-13, UPC-A, EAN-8 and Code 128 work, and so do StockSense QR labels |
 
 ## If something goes wrong
