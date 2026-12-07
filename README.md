@@ -159,3 +159,13 @@ Choose a question interpreter in the private `.env` file and restart the app:
 Responses show which interpreter actually ran. A model outage or invalid response falls back to the built-in interpreter with a visible notice. Unsupported questions ask for clarification. Questions are bounded to 500 characters, result lists to 20 rows and sales ranges to 367 days. “Last month” uses the previous calendar month in the store timezone; revenue uses saved sale prices. Recommendations remain sales-based estimates, not machine-learning forecasts.
 
 The local Llama model was exercised live on the developer machine; Gemini's request/response adapter is tested with fixtures. A live Gemini request requires your own configured key and is not claimed as verified.
+
+## Live-demo RAG answers
+
+Ask StockSense now retrieves current store facts for broader questions, rather than choosing only a predefined report. Try “Which supplier has the shortest configured lead time?”, “Compare Oat milk cost and price”, “Explain my business overview”, or “Who recorded the latest Oat milk movement?”. Answers link each selected fact to a product, supplier, bill, order, stock review or guide. Exact sales rankings and date calculations still use the existing verified reports.
+
+The lightweight retrieval uses lexical BM25-style ranking, live SQLAlchemy records and a small model context. A model selects supporting fact IDs; the app verifies every ID and renders its original fact text. This rejects invented figures, explanations and citations, but it does not guarantee relevance, complete retrieval, or correctness of the underlying business data. Unsupported questions and causes are explicitly identified. Source evidence remains visible if the API is unavailable. Verified repeated answers are cached only against unchanged, freshly retrieved evidence.
+
+Gemini uses the existing `.env` settings and receives the selected evidence when `ASK_GEMINI_ANSWER=on`. Set it to `off` for evidence-only mode without sharing records with Google. `ASK_PROVIDER=ollama` uses the local installed model; built-in mode retrieves evidence without an LLM. No model is downloaded by a question. Evidence covers up to 200 active products, 100 suppliers and the latest 50 orders, bills, count sheets and movements of each type. This is a store assistant, not a general web-search chatbot.
+
+For the live demo, use `DEMO/START_DEMO_MAC.command`, or run `./HOW_TO_RUN/fresh_demo.sh`. The dated demo database keeps recent sales and reorder examples current, without replacing your normal data.

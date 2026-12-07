@@ -446,3 +446,28 @@ def test_live_search_new_choices_and_scan_in_product_form(page, live_url, app):
     expect(page.locator('[data-barcode-field]')).to_have_value('4006381333931', timeout=15000)
     expect(page.locator('[data-barcode-status]')).to_contain_text('Already in your store')
     expect(page.get_by_role('link', name='Open Oat milk →')).to_be_visible()
+
+
+def test_rag_open_question_citations_and_unsupported_answer(page,live_url,monkeypatch):
+    def model(q,previous,evidence):
+        if q.startswith('Why'):
+            return {'supported':False,'fact_ids':[],'gap':'cause_unknown'},'Test RAG'
+        key=next(k for k,v in evidence.items() if 'configured lead time' in v)
+        return {'supported':True,'fact_ids':[key],'gap':'none'},'Test RAG'
+    monkeypatch.setattr('app.services.rag.grounded_selection',model)
+    login(page,live_url);page.goto(live_url+'/ask')
+    page.get_by_label('Your question').fill('Tell me about my suppliers and their lead times')
+    page.get_by_role('button',name='Ask StockSense',exact=False).click()
+    expect(page.get_by_role('heading',name='Answer from your records')).to_be_visible()
+    expect(page.locator('.rag-claims')).to_contain_text('configured lead time 3 days')
+    citation=page.locator('.rag-claims a').first
+    assert page.request.get(live_url+citation.get_attribute('href')).status==200
+    page.get_by_text('Retrieved evidence',exact=False).click()
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    page.get_by_label('Ask a follow-up or a new question').fill('Why did Oat milk sales fall last month?')
+    page.get_by_role('button',name='Ask StockSense',exact=False).click()
+    expect(page.get_by_role('heading',name='I cannot establish that from the records')).to_be_visible()
+    expect(page.locator('.rag-claims')).to_have_count(0)
+    page.goto(live_url+'/products/1')
+    expect(page.locator('.stock-total')).to_contain_text('8')

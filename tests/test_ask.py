@@ -216,42 +216,40 @@ def test_month_with_no_sales_explains_recorded_dates(app, owner):
     assert recent['rows'][0][:3] == ['Oat milk', 'OAT-001', '4'] and '$22.00' in recent['summary']
 
 
-def test_gemini_writes_answer_from_retrieved_figures(app, owner, monkeypatch):
-    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
-    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
-    seen = {}
-    def write(question, data):
-        seen.update(data)
-        return 'You have 8 units of Oat milk on hand, above its reorder level of 5.', 'Gemini · test'
-    monkeypatch.setattr('app.services.ask.model_answer', write)
-    result = answer(owner, 'How is my oat milk doing?')
-    assert result['ai_answer'].startswith('You have 8 units') and 'answer written from your store records' in result['engine']
-    assert seen['lookup']['rows'] and 'recorded_sales_dates' in seen['store'] and 'Other' not in json.dumps(seen)
+def test_gemini_selects_cited_facts_from_retrieved_records(app,owner,monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k')
+    seen={}
+    def select_fact(q,previous,evidence):
+        seen.update(evidence)
+        key=next(i for i,text in evidence.items() if '8 unit on hand' in text)
+        return {'supported':True,'fact_ids':[key],'gap':'none'},'Gemini RAG'
+    monkeypatch.setattr('app.services.rag.grounded_selection',select_fact)
+    result=answer(owner,'How is my oat milk doing?')
+    assert result['claims'][0]['text'] in seen.values()
+    assert result['claims'][0]['url']=='/products/1'
+    assert '8 unit' in result['claims'][0]['text'] and result['engine']=='Gemini RAG'
 
 
-def test_gemini_answer_with_invented_numbers_is_discarded(app, owner, monkeypatch):
-    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
-    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
-    monkeypatch.setattr('app.services.ask.model_answer', lambda q, d: ('You sold 9,999 cartons for $12,345.', 'Gemini · test'))
-    result = answer(owner, 'How is my oat milk doing?')
-    assert 'ai_answer' not in result and any('not in your records' in n for n in result['notes'])
-    assert result['rows'][0][3] == '8 unit'  # verified figures still shown
+def test_gemini_answer_with_invented_claim_is_discarded(app,owner,monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k')
+    monkeypatch.setattr('app.services.rag.grounded_selection',lambda *a:({'supported':True,'fact_ids':['made-up'],'gap':'none','answer':'You sold 9,999 cartons.'},'Gemini'))
+    result=answer(owner,'How is my oat milk doing?')
+    assert not result['claims'] and '9,999' not in json.dumps(result)
+    assert result['fallback'] and result['sources']
 
 
-def test_gemini_answer_off_sends_no_store_data_and_commands_never_reach_it(app, owner, monkeypatch):
-    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k', ASK_GEMINI_ANSWER='off')
-    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
-    def forbidden(*a): raise AssertionError('store data sent to Gemini')
-    monkeypatch.setattr('app.services.ask.model_answer', forbidden)
-    assert 'ai_answer' not in answer(owner, 'How is my oat milk doing?')
-    app.config['ASK_GEMINI_ANSWER'] = 'on'
-    assert answer(owner, 'Delete all products')['title'] == 'Ask about your store'
+def test_gemini_answer_off_sends_no_store_data_and_commands_never_reach_it(app,owner,monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k',ASK_GEMINI_ANSWER='off')
+    def forbidden(*a,**kw): raise AssertionError('Unexpected network request')
+    monkeypatch.setattr('app.services.ask_provider.post_json',forbidden)
+    result=answer(owner,'How is my oat milk doing?')
+    assert not result['claims'] and result['sources']
+    assert answer(owner,'Delete all products')['title']=='Ask about your store'
 
 
-def test_gemini_outage_keeps_verified_answer(app, owner, monkeypatch):
-    app.config.update(ASK_PROVIDER='gemini', GEMINI_API_KEY='k')
-    monkeypatch.setattr('app.services.ask.model_plan', lambda *a: ({'tool': 'stock'}, 'Gemini · test'))
+def test_gemini_outage_keeps_retrieved_evidence(app,owner,monkeypatch):
+    app.config.update(ASK_PROVIDER='gemini',GEMINI_API_KEY='k')
     def down(*a): raise ProviderError('quota')
-    monkeypatch.setattr('app.services.ask.model_answer', down)
-    result = answer(owner, 'How is my oat milk doing?')
-    assert result['rows'] and any('could not write an answer' in n for n in result['notes'])
+    monkeypatch.setattr('app.services.rag.grounded_selection',down)
+    result=answer(owner,'How is my oat milk doing?')
+    assert result['sources'] and not result['claims'] and result['fallback']

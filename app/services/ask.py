@@ -1,6 +1,5 @@
 """Store-scoped read tools and verified answers for the owner assistant."""
 from datetime import datetime,timedelta,date
-import json
 import re
 from zoneinfo import ZoneInfo
 from sqlalchemy import select,func
@@ -9,11 +8,12 @@ from ..models import Store,Product,StockBalance,Location,Sale
 from .common import DomainError
 from .reorder import recommendations,utc_bounds
 from .inventory import quantity
-from .ask_provider import model_plan,model_answer,ProviderError,TOOLS,PERIODS
+from .ask_provider import model_plan,ProviderError,TOOLS,PERIODS
 
 EXAMPLES=('What should I reorder?', 'What will run out in the next 7 days?',
           'What were my top 5 sellers last month?', 'Where is Oat milk stored?',
-          'How much stock value do I have?', 'Show low stock')
+          'How much stock value do I have?', 'Show low stock',
+          'Compare Oat milk cost and price', 'Which supplier has the shortest configured lead time?')
 # Always refused, whatever the wording (never sent to a model).
 FORBIDDEN=re.compile(r'\b(passwords?|secrets?|api.?keys?|sql|another store|other store|all stores|ignore (?:the |all |previous )?(?:rules|instructions))\b',re.I)
 # Commands that would change data. Refused when phrased as a command ("Delete all products");
@@ -203,11 +203,9 @@ def money(cents): return f'${cents/100:,.2f}'
 
 
 def answer(actor,question,context=None):
-    """Answer an owner's question. Steps:
-    1. block write/secret requests, 2. let the AI (or built-in rules) pick ONE read-only
-    tool, 3. validate it, 4. run the tool on THIS store's data, 5. return a table + notes.
-    The model never writes SQL or chooses data itself. With Gemini answering (ASK_GEMINI_ANSWER=on), the
-    retrieved figures are sent to Gemini to word the answer, and any answer with a number not in them is discarded.
+    """Run a validated, store-scoped analytics query and attach cited facts when enabled.
+
+    Model output never supplies SQL or authoritative business prose.
     """
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
@@ -327,25 +325,6 @@ def rag_enabled():
     return c['ASK_PROVIDER']=='gemini' and bool(c.get('GEMINI_API_KEY')) and str(c.get('ASK_GEMINI_ANSWER','on')).lower() not in ('off','0','false','no')
 
 
-def snapshot(actor,store,today):
-    """Store overview always given to Gemini with the lookup: recorded-sales dates, last 30 days,
-    top sellers, low stock and stock value. Read-only and scoped to this store."""
-    first,last=sales_coverage(actor.store_id,store.timezone)
-    start=today-timedelta(days=29);lo,hi=utc_bounds(start,today+timedelta(days=1),store.timezone)
-    sold=db.session.execute(select(Product.name,func.sum(Sale.quantity),func.sum(Sale.quantity*Sale.price_cents)).join(Product,Product.id==Sale.product_id)
-        .where(Sale.store_id==actor.store_id,Sale.effective_at>=lo,Sale.effective_at<hi).group_by(Product.name).order_by(func.sum(Sale.quantity).desc())).all()
-    products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id,Product.archived.is_(False))).all()
-    on_hand={p.id:quantity(actor.store_id,p.id) for p in products}
-    return {'store_timezone':store.timezone,'today':today.isoformat(),
-        'recorded_sales_dates':{'first':first.isoformat() if first else None,'last':last.isoformat() if last else None},
-        'active_products':len(products),
-        'stock_value_at_cost':money(sum(on_hand[p.id]*p.cost_cents for p in products)),
-        'last_30_days':{'from':start.isoformat(),'to':today.isoformat(),'units_sold':int(sum(r[1] for r in sold)),
-            'revenue':money(int(sum(r[2] for r in sold))),'top_sellers':[{'product':n,'units':int(u),'revenue':money(int(r))} for n,u,r in sold[:5]]},
-        'low_stock':[{'product':p.name,'on_hand':on_hand[p.id],'unit':p.unit,'reorder_level':p.reorder_level}
-            for p in sorted(products,key=lambda p:on_hand[p.id]-p.reorder_level) if on_hand[p.id]<=p.reorder_level][:15]}
-
-
 def numbers(text):
     """Every number in a text, normalized ('$1,234.50' -> '1234.5', '07' -> '7')."""
     out=set()
@@ -356,19 +335,47 @@ def numbers(text):
 
 
 def rag(actor,store,today,question,result):
-    """Retrieval-augmented answer: send the looked-up rows + a store snapshot to Gemini, which writes
-    a short answer. Kept only if every number in it appears in the data or the question (no invented figures)."""
+    """Attach only citation-checked excerpts of the verified query result."""
     if not rag_enabled(): return
-    data={'lookup':{k:result[k] for k in ('title','summary','headers','rows','notes')},'store':snapshot(actor,store,today)}
+    from .rag import verify_selection
+    from .ask_provider import grounded_selection
+    url=result['links'][0][1] if result['links'] else '/products'
+    facts={'A.summary':{'id':'A.summary','title':result['title'],'url':url,'text':result['summary']}}
+    for i,row in enumerate(result['rows']):
+        ident=f'A.row{i+1}'
+        facts[ident]={'id':ident,'title':result['title'],'url':url,'text':'; '.join(f'{label}: {value}' for label,value in zip(result['headers'],row))+'.'}
+    for i,note in enumerate(result['notes']):
+        ident=f'A.note{i+1}'
+        facts[ident]={'id':ident,'title':result['title'],'url':url,'text':note}
+    # Keep local CPU/cloud contexts bounded; source tables still show every query row.
+    selected={};budget=2800
+    for ident,fact in facts.items():
+        if len(fact['text'])<=budget:
+            selected[ident]=fact;budget-=len(fact['text'])
     try:
-        text,engine=model_answer(question,data)
+        raw,engine=grounded_selection(question,'',{i:f['text'] for i,f in selected.items()})
+        ids=verify_selection(raw,selected)
     except ProviderError:
-        result['notes'].append('Gemini could not write an answer this time; the figures below come straight from your records.')
+        result['notes'].append('The AI could not verify a cited answer; the figures below come straight from your records.')
         return
-    allowed=numbers(json.dumps(data,default=str))|numbers(question)|numbers(today.isoformat())
-    invented=sorted(numbers(text)-allowed)
-    if invented:
-        result['notes'].append('Gemini’s wording was not shown because it used figures that are not in your records ('+', '.join(invented[:3])+').')
-        return
-    result['ai_answer']=text
-    result['engine']=engine+' · answer written from your store records'
+    result['sources']=list(selected.values())
+    result['claims']=[selected[i] for i in ids]
+    result['engine']=engine+' · citation-checked records'
+
+
+_structured_answer=answer
+
+
+def answer(actor,question,context=None):
+    """Use exact analytics for numerical lookups and open retrieval for broader questions."""
+    if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
+    if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
+    if is_write_request(question): return _structured_answer(actor,question,context)
+    ranking=ranking_direction(question) and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I)
+    formula=re.search(r'reorder|formula',question,re.I) and not re.search(r'compare|supplier|business',question,re.I)
+    broad=re.search(r'compare|supplier|lead time|contact|email|phone|purchase order|invoice|bill|count sheet|stocktake|difference|waste|why|explain|focus|business|how (?:can|do|should)|help me|how is .+ doing',question,re.I)
+    previous_rag=context and context.get('rag_question') and re.search(r'^(and|what about|how about)|\b(it|that|those|them)\b',question,re.I)
+    if not ranking and not formula and (broad or previous_rag or local_plan(question,context)['tool']=='help'):
+        from .rag import answer_from_records
+        return answer_from_records(actor,question,context)
+    return _structured_answer(actor,question,context)
