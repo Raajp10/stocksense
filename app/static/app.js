@@ -1,6 +1,18 @@
 // Shared page behaviour for all StockSense pages (no frameworks, no CDN).
 'use strict';
+const reduceMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 document.addEventListener('DOMContentLoaded',()=>{
+// Dashboard figures count up once on load, then show the exact server text.
+if(!reduceMotion)document.querySelectorAll('.stats .stat h2').forEach(el=>{
+  const original=el.innerHTML,text=el.textContent.trim(),match=text.match(/^(\$?)([\d,]+(?:\.\d+)?)/);
+  if(!match)return;const target=parseFloat(match[2].replace(/,/g,'')),decimals=(match[2].split('.')[1]||'').length;
+  if(!target)return;const node=el.firstChild;if(!node||node.nodeType!==3)return;const rest=node.textContent.slice(node.textContent.indexOf(match[2])+match[2].length);
+  const start=performance.now(),duration=900;
+  const step=now=>{const t=Math.min(1,(now-start)/duration),eased=1-Math.pow(1-t,3);
+    node.textContent=match[1]+(target*eased).toLocaleString('en-US',{minimumFractionDigits:decimals,maximumFractionDigits:decimals})+rest;
+    if(t<1)requestAnimationFrame(step);else el.innerHTML=original;};
+  requestAnimationFrame(step);
+});
 // Print buttons (labels, count sheets).
 document.querySelectorAll('[data-print]').forEach(button=>button.addEventListener('click',()=>window.print()));
 // Prevent double-submitting any form (a second click is ignored while the first is sending).
@@ -90,7 +102,7 @@ document.querySelectorAll('[data-selection-form]').forEach(form=>{
 const chartElement=document.getElementById('sales-chart');
 if(chartElement && window.Chart){
  const data=JSON.parse(document.getElementById('chart-data').textContent);
- new Chart(chartElement,{type:'line',data:{labels:data.labels,datasets:[{data:data.values,borderColor:'#718b51',backgroundColor:'#edf1e0',fill:true,tension:.3,pointRadius:2,borderWidth:2}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,color:'#a0a795',font:{size:9},callback:function(v){return this.getLabelForValue(v).slice(5);}}},y:{beginAtZero:true,ticks:{precision:0,color:'#a0a795',font:{size:9}},grid:{color:'#f0f2ea'}}}}});
+ new Chart(chartElement,{type:'line',data:{labels:data.labels,datasets:[{data:data.values,borderColor:'#2c6a4c',backgroundColor:'rgba(44,106,76,.10)',fill:true,tension:.35,pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:'#2c6a4c',borderWidth:2.5,segment:{borderDash:c=>c.p1DataIndex===data.values.length-1?[5,5]:undefined}}]},options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},animation:reduceMotion?false:{duration:1100,easing:'easeOutQuart'},plugins:{legend:{display:false},tooltip:{backgroundColor:'#1f2d25',padding:10,displayColors:false,callbacks:{label:c=>c.parsed.y+' units sold'+(c.dataIndex===data.values.length-1?' (today so far)':'')}}},scales:{x:{grid:{display:false},ticks:{maxTicksLimit:7,color:'#5d6a61',font:{size:12},callback:function(v){return this.getLabelForValue(v).slice(5);}}},y:{beginAtZero:true,ticks:{precision:0,color:'#5d6a61',font:{size:12}},grid:{color:'#edf0e7'}}}}});
 }
 
 });

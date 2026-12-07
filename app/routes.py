@@ -6,7 +6,7 @@ from pathlib import Path
 import csv
 import re
 from uuid import uuid4
-from flask import (Blueprint, render_template, request, redirect, url_for, flash, abort,
+from flask import (make_response, Blueprint, render_template, request, redirect, url_for, flash, abort,
                    send_file, send_from_directory, current_app, jsonify)
 from flask_login import login_user, logout_user, login_required, current_user
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -149,7 +149,7 @@ def products():
     term = request.args.get("q", "").strip()[:100]
     unfiltered = query  # kept for the typo-tolerant fallback below
     if term:
-        query = query.where(or_(Product.name.ilike(f"%{term}%"), Product.sku.ilike(f"%{term}%"), Product.category.ilike(f"%{term}%")))
+        query = query.where(or_(Product.name.ilike(f"%{term}%"), Product.sku.ilike(f"%{term}%"), Product.category.ilike(f"%{term}%"), Product.barcode == term))
     loc = None
     if request.args.get("location"):
         loc = find(Location, whole(request.args["location"], 1))
@@ -592,7 +592,7 @@ def locations():
 def scan():
     """Scan & record: camera QR or typed SKU -> finds the product -> continues to the chosen action."""
     mode=request.values.get("mode","lookup")
-    if mode not in ("lookup","sale","receipt","transfer"):
+    if mode not in ("lookup","sale","receipt","transfer","waste"):
         abort(400)
     if request.method=="POST":
         try:
@@ -618,7 +618,7 @@ def scan():
 @login_required
 def action(kind):
     """Record a sale, receipt (delivery) or transfer for one product; shows a confirmation with before/after stock."""
-    if kind not in ("sale","receipt","transfer"):
+    if kind not in ("sale","receipt","transfer","waste"):
         abort(404)
     product_id=request.values.get("product_id")
     product=find(Product,whole(product_id,1),True) if product_id else None
@@ -630,11 +630,17 @@ def action(kind):
                 "location_id":whole(request.form.get("location_id"),1),"reason":text_field("reason",250,False)}
             if kind=="transfer":
                 payload["destination_id"]=whole(request.form.get("destination_id"),1)
+            if kind=="waste" and request.form.get("confirm")!="yes":
+                # "Expired — 3 past best-before" style reason: category first, optional note after.
+                category=request.form.get("waste_reason","")
+                if category not in ("Expired","Damaged","Spoiled","Other"):
+                    raise DomainError("Choose why the stock is being thrown away.")
+                payload["reason"]=(category+(" — "+payload["reason"] if payload["reason"] else ""))[:250]
             loc=scoped(Location,payload["location_id"],sid(),True)
             if kind=="receipt" and not payload["reason"]:
                 raise DomainError("Enter a supplier/delivery reference.")
             before=quantity(sid(),product.id,loc.id)
-            if kind in ("sale","transfer") and payload["quantity"]>before and request.form.get("confirm")!="yes":
+            if kind in ("sale","transfer","waste") and payload["quantity"]>before and request.form.get("confirm")!="yes":
                 raise DomainError("Insufficient stock at the selected location.")
             if kind=="transfer":
                 dest=scoped(Location,payload["destination_id"],sid(),True)
@@ -644,7 +650,7 @@ def action(kind):
                 result=execute(current_user,kind,payload,request.form.get("token"))
                 flash(("Already recorded; stock was not changed again." if result["duplicate"] else "Inventory saved.")+f" Current product total: {quantity(sid(),product.id)} {product.unit}.","success")
                 return redirect(url_for("catalog.product_detail",ident=product.id))
-            changes=[(loc,before,before+(-payload["quantity"] if kind in ("sale","transfer") else payload["quantity"]))]
+            changes=[(loc,before,before+(-payload["quantity"] if kind in ("sale","transfer","waste") else payload["quantity"]))]
             if kind=="transfer":
                 qty=quantity(sid(),product.id,dest.id)
                 changes.append((dest,qty,qty+payload["quantity"]))
@@ -663,7 +669,7 @@ def suggest_location(kind,locs,balances):
 
     Sales come from the shelf holding the most units; transfers from the fullest backroom;
     receipts go to the first backroom. Returns "" (no preselection) when nothing fits."""
-    preferred={"sale":"shelf","transfer":"backroom","receipt":"backroom"}[kind]
+    preferred={"sale":"shelf","waste":"shelf","transfer":"backroom","receipt":"backroom"}[kind]
     if kind=="receipt":
         return next((str(l.id) for l in locs if l.kind==preferred),"")
     stocked=[l for l in locs if balances.get(l.id,0)>0]
@@ -802,7 +808,8 @@ def order_detail(ident):
         except (DomainError,IntegrityError,OperationalError) as exc:
             fail(exc)
     current={r["product"].id:r for r in recommendations(sid())}
-    return render_template("order_detail.html",order=order,supplier=find(Supplier,order.supplier_id),
+    from .services.purchase_order import email_link
+    return render_template("order_detail.html",order=order,supplier=find(Supplier,order.supplier_id),order_email=email_link(order),
         products={p.id:p for p in rows(Product,False)},locations=rows(Location),location_map={l.id:l for l in rows(Location,False)},
         source_document=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==sid(),DocumentImport.order_id==ident)),recommendations=current,current_balances={i.id:quantity(sid(),i.product_id,i.destination_id) for i in order.items},token=request.form.get("token") or uuid4().hex)
 
@@ -877,3 +884,15 @@ def order_export(ident):
     supplier=find(Supplier,order.supplier_id)
     return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity","Unit cost cents","Line total cents"],
         [[ident,order.status,supplier.name,find(Product,i.product_id).sku,find(Product,i.product_id).name,find(Location,i.destination_id).code,i.quantity,i.cost_cents,i.quantity*i.cost_cents] for i in order.items])
+
+
+@exports.get("/orders/<int:ident>/purchase-order.pdf")
+@owner_required
+def order_pdf(ident):
+    """Owner: download one purchase order as a printable PDF to send to the supplier."""
+    from .services.purchase_order import pdf
+    order=find(PurchaseOrder,ident)
+    response=make_response(pdf(order))
+    response.headers["Content-Type"]="application/pdf"
+    response.headers["Content-Disposition"]=f"attachment; filename=purchase-order-{ident}.pdf"
+    return response

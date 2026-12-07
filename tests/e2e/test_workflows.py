@@ -471,3 +471,62 @@ def test_rag_open_question_citations_and_unsupported_answer(page,live_url,monkey
     expect(page.locator('.rag-claims')).to_have_count(0)
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('8')
+
+
+EAN13_JS = """
+function ean13(code){const L=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'];
+ const R=L.map(p=>[...p].map(b=>b==='1'?'0':'1').join(''));
+ const G=R.map(p=>[...p].reverse().join(''));
+ const parity=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'][+code[0]];
+ let bits='101';for(let i=1;i<7;i++)bits+=(parity[i-1]==='L'?L:G)[+code[i]];bits+='01010';
+ for(let i=7;i<13;i++)bits+=R[+code[i]];return bits+'101';}
+"""
+
+
+def test_camera_reads_a_package_barcode_ean13(page,live_url,app):
+    # A drawn EAN-13 (4006381333931) on a synthetic camera stream, decoded by the vendored ZXing reader.
+    from app.extensions import db
+    from app.models import Product
+    with app.app_context():
+        db.session.get(Product,1).barcode='4006381333931';db.session.commit()
+    page.add_init_script(EAN13_JS+"""Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
+       const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;const c=canvas.getContext('2d');
+       const bits=ean13('4006381333931');const draw=()=>{c.fillStyle='white';c.fillRect(0,0,640,480);c.fillStyle='black';
+         [...bits].forEach((b,i)=>{if(b==='1')c.fillRect(80+i*5,140,5,200);});};
+       draw();setInterval(draw,50);return canvas.captureStream(20);}});""")
+    login(page,live_url)
+    page.goto(live_url+'/scan?mode=sale')
+    page.get_by_role('button',name='Start camera').click()
+    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=20000)
+    assert 'product_id=1' in page.url
+
+
+def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
+    login(page,live_url)
+    page.goto(live_url+'/scan?mode=waste')
+    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
+    page.get_by_role('button',name='Find product').click()
+    expect(page.get_by_role('heading',name='Record waste')).to_be_visible()
+    page.get_by_label('Quantity').fill('1')
+    sel=page.get_by_label('Source location');sel.select_option(index=1)
+    page.get_by_role('combobox',name='Reason').select_option('Expired')
+    page.get_by_role('button',name='Review waste').click()
+    expect(page.get_by_role('heading',name='Confirm waste')).to_be_visible()
+    page.get_by_role('button',name='Confirm waste').click()
+    expect(page.get_by_role('alert')).to_contain_text('Inventory saved')
+    page.goto(live_url+'/')
+    expect(page.get_by_role('heading',name='Thrown away')).to_be_visible()
+    expect(page.locator('.waste-panel')).to_contain_text('Oat milk')
+
+
+def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
+    (tmp_path/'square.csv').write_text('Item Name,Items Sold,Gross Sales\nOat milk,2,$11.00\nBlueberry muffin,1,$3.50\n')
+    login(page,live_url)
+    page.get_by_role('link',name='Import till sales').click()
+    page.get_by_label('CSV or Excel file').set_input_files(str(tmp_path/'square.csv'))
+    page.get_by_role('button',name='Preview sales').click()
+    expect(page.get_by_text('Blueberry muffin')).to_be_visible()
+    page.get_by_role('button',name='Record 2 units sold').click()
+    expect(page.get_by_role('alert')).to_contain_text('Recorded 2 units sold')
+    expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
+    expect(page.get_by_text('Gross profit')).to_be_visible()

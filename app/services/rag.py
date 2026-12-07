@@ -28,11 +28,13 @@ GUIDES=[('Receiving a bill','/imports',[
  'To receive a delivery, upload a bill in Receive & import, check item names, quantities and unit costs, confirm its location and add the items.',
  'Uploading or re-reading a bill does not change stock until the delivery is confirmed.',
  'Goods that have not arrived belong in a purchase-order draft, not a received delivery.',
+ 'Purchase orders can be downloaded as PDF or opened as a supplier email draft. The email draft opens your mail application; StockSense does not send it automatically.',
+ 'Import till-sales CSV or Excel files through Import till sales, map products, review quantities and confirm once. Confirmed imports record sales and deduct available stock, including historical-dated rows; do not import sales already recorded.',
  'To sell a new item, an owner must first set a positive selling price; receiving stock does not require setting that price.']),
  ('Stock review and shelf refill','/counts',[
  'Owners can request counts across products and locations; workers record physical counts and owners review differences before approval.',
  'Shelf refills move available units between locations without increasing total stock.',
- 'StockSense does not track expiry dates or measured waste, so it cannot identify which batches will expire.']),
+ 'Record expired, damaged or spoiled stock through Waste in Scan & record. Waste reduces inventory separately from sales; expiry dates and future batch expiry are not tracked.']),
  ('Limits of these business records','/reorder',[
  'Reorder suggestions use recorded sales, supplier lead time, safety days, stock and approved incoming orders; they are estimates.',
  'Recorded revenue is not net profit. Operating expenses, customer preferences and supplier reliability are not recorded.',
@@ -82,6 +84,7 @@ def collect(actor,question,context=None):
     for pid,qty,code,name in balances: by_product.setdefault(pid,[]).append((qty,code,name))
     sales={pid:(int(qty),int(revenue)) for pid,qty,revenue in db.session.execute(select(Sale.product_id,func.sum(Sale.quantity),func.sum(Sale.quantity*Sale.price_cents)).where(Sale.store_id==actor.store_id,Sale.effective_at>=lo,Sale.effective_at<hi).group_by(Sale.product_id)).all()}
     recs={r['product'].id:r for r in recommendations(actor.store_id,today)}
+    wasted={pid:int(qty) for pid,qty in db.session.execute(select(StockMovement.product_id,func.sum(-StockMovement.delta)).where(StockMovement.store_id==actor.store_id,StockMovement.kind=='waste',StockMovement.created_at>=lo,StockMovement.created_at<hi).group_by(StockMovement.product_id)).all()}
     stock_value=sum(sum(row[0] for row in by_product.get(p.id,[]))*p.cost_cents for p in products)
     sold_total=sum(qty for pid,(qty,revenue) in sales.items() if pid in pids)
     revenue_total=sum(revenue for pid,(qty,revenue) in sales.items() if pid in pids)
@@ -90,13 +93,44 @@ def collect(actor,question,context=None):
     low.sort(key=lambda r:(r['stock']-r['threshold'],r['product'].name))
     names='; '.join(f"{r['product'].name}: {r['stock']} on hand, threshold {r['threshold']}" for r in low[:5])
     add('T.attention','store business focus stock attention low shortage','/reorder',f'Among retrieved active products, {len(low)} are at or below their reorder threshold.'+(f' Up to five: {names}.' if names else ''))
+    if re.search(r'profit|margin|money|cash|loss|earning',question,re.I):
+        from .reporting import report
+        financial=report(actor.store_id,start.isoformat(),end.isoformat())['money']
+        url=f'/?start={start.isoformat()}&end={end.isoformat()}'
+        add('T.money','business gross profit margin money earnings',url,f'From {start} through {end}: recorded revenue {money(financial["revenue"])}, estimated cost of goods {money(financial["cogs"])}, estimated gross profit {money(financial["gross_profit"])} using current catalog costs. Operating expenses are excluded; this is not net profit.')
+        add('T.cash','business cash tied up slow stock money',url,f'Estimated cash tied up in stock beyond 30 days of recent recorded demand: {money(financial["tied_cents"])}. This uses recent recorded sales, not a guarantee of future demand.')
+        add('T.risk','business sales revenue at risk possible loss money',url,f'Estimated selling value of potential stock shortages before supplier lead time: {money(financial["at_risk_cents"])}. This is an estimate, not an observed or guaranteed loss.')
+    from .ask import ranking_direction
+    direction=ranking_direction(question)
+    if direction:
+        metric=None
+        if re.search(r'waste|discard|throw',question,re.I):
+            metric=('recorded waste units',lambda p:wasted.get(p.id,0),str)
+        elif re.search(r'profit|contribution',question,re.I):
+            metric=('estimated gross contribution at current costs',lambda p:sales.get(p.id,(0,0))[1]-sales.get(p.id,(0,0))[0]*p.cost_cents,money)
+        elif re.search(r'revenue',question,re.I):
+            metric=('recorded sales revenue',lambda p:sales.get(p.id,(0,0))[1],money)
+        elif re.search(r'stock value|inventory value',question,re.I):
+            metric=('current stock value at catalog cost',lambda p:sum(row[0] for row in by_product.get(p.id,[]))*p.cost_cents,money)
+        elif re.search(r'stock|quantity|on hand',question,re.I):
+            metric=('current stock units',lambda p:sum(row[0] for row in by_product.get(p.id,[])),str)
+        if metric:
+            label,value,format_value=metric
+            low_first=direction=='slow_sellers'
+            ordered=sorted(products,key=lambda p:((value(p) if low_first else -value(p)),p.name))[:plan['limit']]
+            listing='; '.join(f'{p.name}: {format_value(value(p))}' for p in ordered)
+            add('T.rank',label+' ranking highest lowest products','/',f'{label.capitalize()}, {"lowest" if low_first else "highest"} first, among {len(products)} retrieved active products from {start} through {end}: {listing}.')
     for p in products:
         stock=sum(row[0] for row in by_product.get(p.id,[]));sold,revenue=sales.get(p.id,(0,0));r=recs[p.id]
         title=p.name+' '+p.sku;url=f'/products/{p.id}'
         add(f'P{p.id}.stock',title,url,f'{p.name} ({p.sku}), category {p.category}: {stock} {p.unit} on hand.')
+        add(f'P{p.id}.barcode',title+' barcode package code',url,f'{p.name} ({p.sku}): manufacturer barcode {p.barcode or "not linked"}.')
         add(f'P{p.id}.price',title+' cost price margin',url,f'{p.name}: catalog unit cost {money(p.cost_cents)}, selling price {money(p.price_cents)}, price minus cost {money(p.price_cents-p.cost_cents)} per unit before other expenses. This is not net profit.')
         add(f'P{p.id}.sales',title+' sales revenue',url,f'{p.name}: {sold} units sold and {money(revenue)} recorded revenue from {start} through {end} ({store.timezone}).')
         add(f'P{p.id}.reorder',title+' reorder',url,f'{p.name}: suggested reorder {r["suggested"]} units, threshold {r["threshold"]}, approved incoming {r["incoming"]}; calculated from recorded sales, not a guaranteed forecast.')
+        waste=wasted.get(p.id,0)
+        add(f'P{p.id}.waste',title+' waste expired damaged spoiled writeoff',url,f'{p.name}: {waste} units recorded as waste from {start} through {end}; write-off value {money(waste*p.cost_cents)} at current catalog cost. Waste is not a sale.')
+        add(f'P{p.id}.gross',title+' gross profit margin contribution',url,f'{p.name}: estimated gross contribution {money(revenue-sold*p.cost_cents)} from {start} through {end}, using recorded sale prices and current catalog costs. This excludes operating expenses and is not net profit.')
         supplier=supplier_map.get(p.supplier_id)
         if supplier: add(f'P{p.id}.supplier',title+' supplier',url,f'{p.name} is supplied by {supplier.name}.')
         locations='; '.join(f'{code} ({name}): {qty} {p.unit}' for qty,code,name in by_product.get(p.id,[])[:10] if qty)
@@ -109,7 +143,7 @@ def collect(actor,question,context=None):
         add('S.compare','supplier shortest fastest lead time comparison','/manage/suppliers',f'Among {len(suppliers)} retrieved active suppliers, {best.name} has the smallest configured lead time: {best.lead_time_days} days. This is a setting, not measured delivery performance.')
     for order in db.session.scalars(select(PurchaseOrder).where(PurchaseOrder.store_id==actor.store_id).order_by(PurchaseOrder.id.desc()).limit(50)):
         supplier=supplier_map.get(order.supplier_id)
-        add(f'O{order.id}',f'purchase order {order.id}',f'/orders/{order.id}',f'Purchase order #{order.id}: status {order.status}, supplier {supplier.name if supplier else "outside retrieval window or archived"}, created {order.created_at.date()}, {len(order.items)} product lines; recorded line cost {money(sum(line.quantity*line.cost_cents for line in order.items))}.')
+        add(f'O{order.id}',f'purchase order {order.id}',f'/orders/{order.id}',f'Purchase order #{order.id}: status {order.status}, supplier {supplier.name if supplier else "outside retrieval window or archived"}, created {order.created_at} UTC; approved {order.approved_at or "not recorded"} UTC; received {order.received_at or "not recorded"} UTC; {len(order.items)} product lines; recorded line cost {money(sum(line.quantity*line.cost_cents for line in order.items))}.')
     for d in db.session.scalars(select(DocumentImport).where(DocumentImport.store_id==actor.store_id).order_by(DocumentImport.id.desc()).limit(50)):
         m=d.data.get('metadata',{})
         add(f'D{d.id}','bill invoice '+m.get('reference','')+' '+m.get('supplier_name',''),f'/imports/{d.id}',f'Bill #{d.id} saved metadata: supplier {m.get("supplier_name") or "not recorded"}, reference {m.get("reference") or "not recorded"}, status {d.status}, {len(d.data.get("lines",[]))} item rows, total {m.get("total") or "not recorded"} {m.get("currency","USD")}. Check extracted values against the original bill.')
@@ -117,7 +151,7 @@ def collect(actor,question,context=None):
         add(f'C{sheet.id}','stock count review '+sheet.title,f'/stocktakes/{sheet.id}',f'Stock review #{sheet.id} ({sheet.title}): status {sheet.status}; due {sheet.due_date or "not set"}.')
     movements=db.session.execute(select(StockMovement,Product.name,Location.code,User.name).join(Product,(Product.id==StockMovement.product_id)&(Product.store_id==StockMovement.store_id)).join(Location,(Location.id==StockMovement.location_id)&(Location.store_id==StockMovement.store_id)).join(User,(User.id==StockMovement.actor_id)&(User.store_id==StockMovement.store_id)).where(StockMovement.store_id==actor.store_id).order_by(StockMovement.id.desc()).limit(50)).all()
     for m,name,code,person in movements:
-        add(f'M{m.id}',name+' movement history activity',f'/products/{m.product_id}',f'Stock movement #{m.id}: {name}, location {code}, quantity change {m.delta:+d}, action {m.kind}, recorded by {person} at {m.created_at} UTC.')
+        add(f'M{m.id}',name+' movement history activity',f'/products/{m.product_id}',f'Stock movement #{m.id}: {name}, location {code}, quantity change {m.delta:+d}, action {m.kind}, recorded by {person} at {m.created_at} UTC. Recorded reason: {m.reason}.')
     for i,(title,url,texts) in enumerate(GUIDES):
         for j,text in enumerate(texts): add(f'G{i}.{j}',title,url,text)
     return facts,plan,store
@@ -188,7 +222,7 @@ def answer_from_records(actor,question,context=None):
             result['claims']=[evidence[i] for i in ids]
         else:
             result['title']='I cannot establish that from the records'
-            result['summary']={'cause_unknown':'These records do not establish the cause.','not_recorded':'The information needed to answer is not recorded.','out_of_scope':'This needs information outside StockSense.','needs_detail':'Please specify the product, supplier, date range or comparison you mean.','none':'The evidence is insufficient to answer.'}[raw['gap']]
+            result['summary']={'cause_unknown':'These records do not establish the cause.','not_recorded':'I could not find enough supporting information in the retrieved records.','out_of_scope':'This needs information outside StockSense.','needs_detail':'Please specify the product, supplier, date range or comparison you mean.','none':'The evidence is insufficient to answer.'}[raw['gap']]
     except ProviderError:
         result.update(title='Related records',summary='I could not verify an AI answer. You can inspect the retrieved evidence below.',fallback='Evidence-only fallback: no generated answer is being shown.')
     result['notes']=[f'Retrieved {len(selected)} relevant facts from {len(facts)} candidate facts. This is not an exhaustive audit.',

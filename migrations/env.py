@@ -1,4 +1,5 @@
 import logging
+import sqlalchemy as sa
 from logging.config import fileConfig
 
 from flask import current_app
@@ -72,6 +73,16 @@ def run_migrations_offline():
         context.run_migrations()
 
 
+def compare_compatible_barcode_types(context,inspected_column,metadata_column,inspected_type,metadata_type):
+    # SQLite does not enforce VARCHAR length. Keep existing 32-character branch
+    # declarations without rebuilding a referenced table or dropping its CHECKs.
+    if (context.dialect.name=='sqlite' and inspected_column.name=='barcode'
+        and isinstance(inspected_type,sa.String) and isinstance(metadata_type,sa.String)
+        and inspected_type.length in (32,48) and metadata_type.length==48):
+        return False
+    return None
+
+
 def run_migrations_online():
     """Run migrations in 'online' mode.
 
@@ -94,6 +105,8 @@ def run_migrations_online():
     if conf_args.get("process_revision_directives") is None:
         conf_args["process_revision_directives"] = process_revision_directives
 
+    if conf_args.get('compare_type') is True:
+        conf_args['compare_type']=compare_compatible_barcode_types
     connectable = get_engine()
 
     with connectable.connect() as connection:

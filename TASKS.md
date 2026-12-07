@@ -38,3 +38,5 @@ The remaining rehearsal and future course dates below are student follow-up obli
 - [x] Optional free Google Gemini (gemini-3.5-flash-lite) bill reader fallback (BILL_GEMINI) + scripts/check_gemini.py live check; 179 tests pass. Live Gemini call still needs Raaj's free key.
 - [x] DEMO folder: one-click Mac/Windows launchers, 5 sample bills, click-by-click script; bill lines now match catalog names ignoring size words; full rehearsal passed; 181 tests pass.
 - [x] Excel/CSV product import (preview → confirm, atomic, opening stock), Excel supplier bills, 18 product photos in demo seed; 191 tests pass.
+- [x] Audit: waste tracking, needs-attention alerts + badge, PO PDF + supplier email, realistic demo data, local times, package barcodes (EAN/UPC/Code 128).
+- [x] Retailer/investor pass: till sales import (Square/Toast/Clover CSV/Excel, duplicate-report protection), "Where the money is" dashboard (gross profit, slow-stock cash, sales at risk), per-unit margin, docs/business-case.md (customer, pricing vs competitors, 4-week pilot, risks).

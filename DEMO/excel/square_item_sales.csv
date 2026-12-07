@@ -1,0 +1,11 @@
+Item Sales Report,,,,,
+Location: Main St Café,,,,,
+Item Name,Item Variation,Category,SKU,Items Sold,Gross Sales
+Oat milk,1 L,Dairy,OAT-001,3,$16.50
+Whole milk,1 L,Dairy,,6,$15.36
+Coffee beans,1 kg,Coffee,SKU-007,4,$18.72
+12 oz cups,Sleeve,Packaging,,10,$30.90
+Croissants,Each,Bakery,,12,$94.32
+Vanilla syrup,Bottle,Syrups,,2,$12.54
+Blueberry muffin,Each,Bakery,,5,$17.50
+Total,,,,42,$205.84

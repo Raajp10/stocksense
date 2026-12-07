@@ -5,7 +5,7 @@ from ..extensions import db
 from ..models import Product
 from .common import DomainError
 
-BARCODE = re.compile(r"[A-Za-z0-9.-]{4,32}")
+BARCODE = re.compile(r"[A-Za-z0-9._/+-]{4,48}")
 
 
 def gtin_valid(digits):
@@ -35,10 +35,15 @@ def clean_barcode(value):
     if not value:
         return None
     if not BARCODE.fullmatch(value):
-        raise DomainError("Barcode: use 4–32 letters, digits, dots or hyphens.")
+        raise DomainError("Barcode: use 4–48 letters, digits, dots, slashes, underscores, plus signs or hyphens.")
     if value.isdigit() and len(value) in (8, 12, 13, 14) and not gtin_valid(value):
         raise DomainError("Barcode check digit is wrong. Re-scan or re-type the number under the bars.")
     return value
+
+
+def barcode_value(value):
+    """Compatibility name for the shared manufacturer barcode validator."""
+    return clean_barcode(value)
 
 
 def resolve(store_id, value):
@@ -53,7 +58,7 @@ def resolve(store_id, value):
         if not re.fullmatch(r"stocksense:v1:product:[a-f0-9]{32}", value):
             raise DomainError("Product not found.")
         product = db.session.scalar(base.where(Product.qr_token == value.rsplit(":", 1)[1]))
-    elif re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", value):
+    elif re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", value) or BARCODE.fullmatch(value):
         product = db.session.scalar(base.where(Product.sku == value))
         if not product and BARCODE.fullmatch(value):
             product = db.session.scalar(base.where(Product.barcode.in_(barcode_variants(value))))

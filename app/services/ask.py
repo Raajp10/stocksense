@@ -371,11 +371,12 @@ def answer(actor,question,context=None):
     if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     if is_write_request(question): return _structured_answer(actor,question,context)
-    ranking=ranking_direction(question) and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I)
+    other_metric=re.search(r'waste|profit|margin|cost|price|revenue|value|stock|quantity|lead time',question,re.I)
+    ranking=ranking_direction(question) and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I) and not other_metric
     formula=re.search(r'reorder|formula',question,re.I) and not re.search(r'compare|supplier|business',question,re.I)
-    broad=re.search(r'compare|supplier|lead time|contact|email|phone|purchase order|invoice|bill|count sheet|stocktake|difference|waste|why|explain|focus|business|how (?:can|do|should)|help me|how is .+ doing',question,re.I)
+    broad=re.search(r'compare|supplier|lead time|contact|email|phone|purchase order|invoice|bill|count sheet|stocktake|difference|waste|profit|margin|cash|money|why|explain|focus|business|how (?:can|do|should)|help me|how is .+ doing',question,re.I)
     previous_rag=context and context.get('rag_question') and re.search(r'^(and|what about|how about)|\b(it|that|those|them)\b',question,re.I)
-    if not ranking and not formula and (broad or previous_rag or local_plan(question,context)['tool']=='help'):
+    if not ranking and not formula and (broad or (ranking_direction(question) and other_metric) or previous_rag or local_plan(question,context)['tool']=='help'):
         from .rag import answer_from_records
         return answer_from_records(actor,question,context)
     return _structured_answer(actor,question,context)

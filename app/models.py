@@ -75,7 +75,7 @@ class Product(Scoped, db.Model):
     description = db.Column(db.String(1000), nullable=False, default="")
     image_key = db.Column(db.String(100))
     qr_token = db.Column(db.String(32), nullable=False, unique=True, default=token)
-    barcode = db.Column(db.String(32))  # Manufacturer UPC/EAN/Code128 printed on the item.
+    barcode = db.Column(db.String(48))  # Manufacturer UPC/EAN/Code128 printed on the item.
     category = db.Column(db.String(60), nullable=False, default="General")
     unit = db.Column(db.String(30), nullable=False, default="unit")
     cost_cents = db.Column(db.Integer, nullable=False, default=0)

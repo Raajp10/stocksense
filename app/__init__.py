@@ -90,6 +90,8 @@ def create_app(config=None):
     app.register_blueprint(assistant)
     from .catalog_import import catalog_import
     app.register_blueprint(catalog_import)
+    from .sales_import import sales_import
+    app.register_blueprint(sales_import)
     from .cli import register_commands
     register_commands(app)
 
@@ -99,10 +101,40 @@ def create_app(config=None):
         db.session.execute(text("SELECT 1"))
         return {"status": "ok", "application": "StockSense"}
 
+    @app.context_processor
+    def nav_counts():
+        """Sidebar badge: products at or below their reorder level (one grouped query per page)."""
+        from flask_login import current_user
+        if not getattr(current_user, 'is_authenticated', False):
+            return {}
+        from sqlalchemy import select, func
+        from .models import Product, StockBalance
+        stock = select(StockBalance.product_id, func.sum(StockBalance.quantity).label('qty')).where(
+            StockBalance.store_id == current_user.store_id).group_by(StockBalance.product_id).subquery()
+        count = db.session.scalar(select(func.count()).select_from(Product).outerjoin(stock, stock.c.product_id == Product.id).where(
+            Product.store_id == current_user.store_id, Product.archived.is_(False),
+            func.coalesce(stock.c.qty, 0) <= Product.reorder_level))
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from .models import Store
+        store = db.session.get(Store, current_user.store_id)
+        today = datetime.now(ZoneInfo(store.timezone))
+        return {'low_stock_count': count or 0, 'store_name': store.name,
+                'today_label': today.strftime('%A, %B ') + str(today.day)}
+
+    @app.template_filter("localtime")
+    def localtime(value, zone="America/Chicago"):
+        """Jinja filter: stored UTC time -> store-local 'Nov 29, 9:05 PM'."""
+        from datetime import timezone as tz
+        from zoneinfo import ZoneInfo
+        local = value.replace(tzinfo=tz.utc).astimezone(ZoneInfo(zone))
+        return local.strftime('%b %d, ') + local.strftime('%I:%M %p').lstrip('0')
+
     @app.template_filter("money")
     def money(cents):
         """Jinja filter: integer cents -> '$1,234.56'. Money is always stored as whole cents."""
-        return f"${cents // 100:,}.{cents % 100:02d}"
+        sign, cents = ("−", -cents) if cents < 0 else ("", cents)
+        return f"{sign}${cents // 100:,}.{cents % 100:02d}"
 
     from .services.common import DomainError
 

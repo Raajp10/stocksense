@@ -53,7 +53,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |
 | `templates/` | Jinja HTML pages. Each one starts with a `{# … #}` comment saying what it is | |
 | `static/app.js` | Double-submit guard, import row editing, stock review selection, dashboard chart, Ask examples | |
-| `static/scanner.js` | Camera QR scanning with jsQR | |
+| `static/scanner.js` | Camera scanning: QR (jsQR) and package barcodes (BarcodeDetector or ZXing) | |
 | `static/vendor/` | Bootstrap, Chart.js and jsQR bundled locally (works offline), with their licenses | |
 
 ## `app/services/`: business logic
@@ -64,8 +64,9 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `inventory.py` | **Stock engine.** `execute()` records sale, receipt, transfer, opening, order receipt, bill receipt, reversal or count approval atomically, with duplicate-submit protection. `reconciliation()` |
 | `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − stock − incoming`, plus shelf refill suggestions |
 | `orders.py` | Draft purchase orders per supplier; edit, approve (override reason if over the suggestion), cancel |
-| `reporting.py` | Dashboard numbers and chart data |
-| `scan.py` | QR payload or SKU → product |
+| `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |
+| `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |
+| `scan.py` | QR payload, SKU or package **barcode** → product; barcode check-digit validation |
 | `media.py` | Safe photo upload (type, size and pixel limits; resize; JPEG) |
 | `stocktakes.py` | Count sheets: create, count (blind), submit, approve all at once, recount, reject, cancel |
 | `document_reader.py` | Bytes (PDF, image, CSV, email, HTML, text) → text → supplier details + item lines |
@@ -101,6 +102,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `test_quick_receive.py` | Simple bill receive flow |
 | `test_bill_models.py` | Both OCR models, auto fallback and total borrowing, two-line items, receipt total labels, misread Total/Tax lines |
 | `test_gemini_bill.py` | Gemini bill reader: request shape, off by default, fallback only when local fails, quota/outage handling |
+| `test_waste_alerts_orders.py` | Waste, dashboard alerts/badge, PO PDF and email, barcodes, realistic seed |
 | `test_excel_import.py` | Excel/CSV import preview, atomic apply, duplicate protection, staff denied, Excel bills, template |
 | `test_ask.py` | Ask StockSense validation, fallback, scoping, no writes |
 | `test_config.py` | Production secret rule, secure cookies and security headers |

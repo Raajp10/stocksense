@@ -144,3 +144,34 @@ def test_new_question_with_and_does_not_inherit_old_report_period(app,owner,monk
     result=answer(owner,'Compare Oat milk cost and price',old)
     assert result['context']['period']=='last_30_days'
     assert len(calls)==1  # identical current evidence can safely reuse the interpretation
+
+
+def test_rag_reads_recorded_waste_and_estimated_profit(app,owner,monkeypatch):
+    from uuid import uuid4
+    from app.services.inventory import execute
+    execute(owner,'sale',{'product_id':1,'quantity':2,'location_id':1},uuid4().hex)
+    execute(owner,'waste',{'product_id':1,'quantity':1,'location_id':2,'reason':'Expired'},uuid4().hex)
+    def select_fact(q,previous,evidence):
+        key='P1.waste' if 'waste' in q else 'T.money'
+        assert key in evidence
+        return {'supported':True,'fact_ids':[key],'gap':'none'},'AI'
+    monkeypatch.setattr('app.services.rag.grounded_selection',select_fact)
+    waste=answer(owner,'Explain Oat milk waste')
+    assert '1 units recorded as waste' in waste['claims'][0]['text'] and '$3.50' in waste['claims'][0]['text']
+    profit=answer(owner,'How much gross profit did I record today?')
+    assert 'estimated gross profit $4.00' in profit['claims'][0]['text']
+    assert 'not net profit' in profit['claims'][0]['text']
+
+
+def test_highest_waste_is_not_misrouted_to_best_sellers(app,owner,monkeypatch):
+    from uuid import uuid4
+    from app.services.inventory import execute
+    execute(owner,'waste',{'product_id':1,'quantity':1,'location_id':1,'reason':'Expired'},uuid4().hex)
+    def model(q,previous,evidence):
+        assert 'T.rank' in evidence
+        return {'supported':True,'fact_ids':['T.rank'],'gap':'none'},'AI'
+    monkeypatch.setattr('app.services.rag.grounded_selection',model)
+    result=answer(owner,'Which products have the highest waste?')
+    assert result['title']=='Answer from your records'
+    assert 'Recorded waste units, highest first' in result['claims'][0]['text']
+    assert 'Oat milk: 1' in result['claims'][0]['text']

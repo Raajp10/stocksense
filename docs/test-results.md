@@ -4,10 +4,10 @@ Latest full run, after the bill OCR upgrade (PP-OCRv6 + PP-OCRv4 fallback, parse
 
 | Command / check | Actual result | Evidence |
 |---|---|---|
-| `TZ=UTC uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-sqlite.xml` | 174 passed | `evidence-sqlite.xml` |
-| `TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-postgres.xml` | 174 passed | `evidence-postgres.xml` |
-| `uv run pytest tests/e2e -q --junitxml=docs/evidence-browser.xml` | 17 passed | `evidence-browser.xml` |
-| `TZ=UTC uv run pytest -q --junitxml=docs/evidence-mvp.xml` | 191 passed (174 service/HTTP/config/OCR/Gemini/Excel + 17 browser) | `evidence-mvp.xml` |
+| `TZ=UTC uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-sqlite.xml` | 203 passed | `evidence-sqlite.xml` |
+| `TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q --junitxml=docs/evidence-postgres.xml` | 203 passed | `evidence-postgres.xml` |
+| `uv run pytest tests/e2e -q --junitxml=docs/evidence-browser.xml` | 20 passed | `evidence-browser.xml` |
+| `TZ=UTC uv run pytest -q --junitxml=docs/evidence-mvp.xml` | 223 passed (203 service/HTTP/config/OCR/Gemini/Excel/waste/barcode/till-sales/money + 20 browser) | `evidence-mvp.xml` |
 | `uv run python scripts/fresh_install_check.py` | Passed: fresh launcher, credentials, migration, seed, reconcile, two-worker Gunicorn login | Isolated temporary directory |
 | `./HOW_TO_RUN/fresh_demo.sh --check` | Passed: new dated demo database; Oat milk 84 sold / 14 days, target 30, stock 8, suggestion 22 | Matches proposal example |
 | Bill OCR benchmark (6 engine setups, 63 synthetic bills + 40 real SROIE receipts) | Default auto mode: 99.1% line items exact (was 71.8%), 92.1% bills fully correct, real-receipt totals 62.5% (was 22.5%) | `docs/bill-ocr-benchmark.md`, `benchmarks/bill_ocr/results/` |
@@ -15,6 +15,8 @@ Latest full run, after the bill OCR upgrade (PP-OCRv6 + PP-OCRv4 fallback, parse
 | Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
 | One-click class demo (`DEMO/START_DEMO_MAC.command`) full rehearsal in Chromium | Passed: launcher, all 5 demo bills, sale, matching to existing products, safety block, Ask, staff 403 | `DEMO/DEMO_SCRIPT.md` numbers come from this run |
 | Excel product import + Excel bill on the one-click demo store | Passed: 7 new, 1 updated, 114 opening units; Excel bill matched imported products | `DEMO/excel/new_products.xlsx`, `DEMO/bills/6_supplier_bill.xlsx` |
+| Full-site crawl as owner and staff (status, console/page errors, broken images, labels, mobile overflow) | 208 page visits, no errors | Audit, November 29 |
+| Synthetic camera stream with drawn EAN-13 barcode (ZXing path) | Passed: opens the matching product | `test_camera_reads_a_package_barcode_ean13` |
 | Physical camera on actual demo device | Not run | Requires Raaj's device rehearsal |
 
 The sections below are the historical record of earlier releases.
@@ -41,6 +43,8 @@ Environment: macOS x86_64, CPython 3.12.14, locked Python dependencies, SQLite a
 | Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
 | One-click class demo (`DEMO/START_DEMO_MAC.command`) full rehearsal in Chromium | Passed: launcher, all 5 demo bills, sale, matching to existing products, safety block, Ask, staff 403 | `DEMO/DEMO_SCRIPT.md` numbers come from this run |
 | Excel product import + Excel bill on the one-click demo store | Passed: 7 new, 1 updated, 114 opening units; Excel bill matched imported products | `DEMO/excel/new_products.xlsx`, `DEMO/bills/6_supplier_bill.xlsx` |
+| Full-site crawl as owner and staff (status, console/page errors, broken images, labels, mobile overflow) | 208 page visits, no errors | Audit, November 29 |
+| Synthetic camera stream with drawn EAN-13 barcode (ZXing path) | Passed: opens the matching product | `test_camera_reads_a_package_barcode_ean13` |
 | Physical camera on actual demo device | Not run | Requires Raaj's device/lighting/permission rehearsal |
 
 ## What the automated cases prove

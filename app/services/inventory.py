@@ -13,6 +13,8 @@ from ..models import (Product, Location, StockBalance, Operation, StockMovement,
     Sale, StockTransfer, StockCountRequest, PurchaseOrder, PurchaseOrderItem, now)
 from .common import DomainError, scoped, lock_store, whole
 
+WASTE_REASONS = ("expired", "damaged", "spoiled", "other")
+
 
 def balance(store_id, product_id, location_id):
     """Return the StockBalance row for one product at one location (or None)."""
@@ -84,7 +86,7 @@ def execute(actor, kind, payload, token):
         db.session.flush()
         result = {"operation_id": op.id}
         # Single-product actions.
-        if kind in ("sale", "receipt", "transfer", "opening"):
+        if kind in ("sale", "receipt", "transfer", "opening", "waste"):
             product = scoped(Product, whole(payload["product_id"], 1), actor.store_id, active=True)
             if kind == "sale" and product.price_cents <= 0:
                 raise DomainError("Ask the owner to set a selling price for this new item before recording sales.")
@@ -93,6 +95,8 @@ def execute(actor, kind, payload, token):
             reason = str(payload.get("reason", "")).strip()
             if kind == "receipt" and not reason:
                 raise DomainError("Enter the supplier/delivery reference.")
+            if kind == "waste" and not reason.lower().startswith(WASTE_REASONS):
+                raise DomainError("Choose why the stock is being thrown away (expired, damaged, spoiled or other).")
             if kind == "opening" and db.session.scalar(select(StockMovement.id).where(
                     StockMovement.store_id == actor.store_id, StockMovement.product_id == product.id)):
                 raise DomainError("Opening stock can only be recorded once before other movements.")
@@ -105,6 +109,10 @@ def execute(actor, kind, payload, token):
                 move(actor, op, product, dest, qty, reason or "Internal transfer")
                 db.session.add(StockTransfer(store_id=actor.store_id, product_id=product.id,
                     source_id=source, destination_id=dest, quantity=qty, operation_id=op.id))
+            elif kind == "waste":
+                # Thrown-away stock leaves the shelf but is NOT a sale, so it never inflates reorder demand.
+                move(actor, op, product, source, -qty, f"Waste: {reason}")
+                result["waste_cost_cents"] = qty * product.cost_cents
             else:
                 move(actor, op, product, source, -qty if kind == "sale" else qty,
                      reason or ("Recorded sale" if kind == "sale" else "Opening balance"))
