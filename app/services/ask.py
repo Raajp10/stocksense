@@ -97,7 +97,7 @@ def month_span(month,year,today):
     return first,min(last,today) if first<=today else last
 
 
-def parse_period(q,today):
+def _parse_period(q,today):
     """Find a time period in the question. Returns a partial plan (period/start/end) or None."""
     custom=lambda a,b:{'period':'custom','start':a.isoformat(),'end':b.isoformat()}
     dates=re.findall(r'\b\d{4}-\d{2}-\d{2}\b',q)
@@ -141,8 +141,17 @@ def parse_period(q,today):
     if m:
         n=int(m.group(1));days={'day':1,'week':7,'month':30}[m.group(2).rstrip('s')]*n
         if 1<=days<=366: return custom(today-timedelta(days=days-1),today)
+        raise DomainError('Ask for a period of 1–366 days, or specify a start and end date.')
     if re.search(r'\b(?:last|past) (?:7|seven) days\b',q): return {'period':'last_7_days'}
     return None
+
+
+def parse_period(q,today):
+    """Keep malformed or unsupported calendar values out of the query path."""
+    try:
+        return _parse_period(q,today)
+    except (ValueError,OverflowError) as exc:
+        raise DomainError('Use valid calendar dates and years, for example November 2026.') from exc
 
 
 def local_plan(question,context=None,today=None):

@@ -74,3 +74,10 @@ def test_history_future_and_staff_rejected(app,owner):
     staff=db.session.scalar(select(User).where(User.role=='staff'))
     with pytest.raises(DomainError,match='owners'):
         answer_history(staff,'stock history')
+
+
+def test_invalid_calendar_year_and_oversized_period_are_not_silent_defaults(app,owner):
+    import pytest
+    from app.services.common import DomainError
+    for question in ['sales january 0000','sales december 9999','low stock last 999 days','low stock last 0 days']:
+        with pytest.raises(DomainError): answer(owner,question)
