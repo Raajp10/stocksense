@@ -472,7 +472,7 @@ def remove_product(ident):
         result = execute(current_user, "write_off", {"product_id": ident,
             "reason": text_field("reason", 200, False) or "Product removed"}, request.form.get("token"))
         left = result.get("written_off", 0)
-        flash(f"{product.name} removed" + (f"; {left} {product.unit} written off" if left else "")
+        flash(f"{product.name} removed" + (f"; {units(left, product.unit)} written off" if left else "")
               + ". Its sales history is kept (find it with “Include archived”).", "success")
         return redirect(url_for("catalog.products"))
     except (DomainError, IntegrityError, OperationalError) as exc:
