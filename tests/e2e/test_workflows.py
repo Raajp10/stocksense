@@ -549,3 +549,28 @@ def test_assistant_greeting_compact_history_and_invalid_date(page,live_url):
     expect(page.locator('main')).to_contain_text('Use valid calendar dates')
     page.set_viewport_size({'width':390,'height':844})
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+
+
+def test_stock_locations_pick_search_and_move(page,live_url):
+    # Acceptance: select A-02 and B-04, search Oat milk, see both quantities, move 2 from B-04 to A-02.
+    login(page,live_url)
+    page.goto(live_url+'/locations')
+    page.get_by_role('button',name='Clear selection').click()
+    expect(page.locator('#loc-nothing')).to_be_visible()
+    page.locator('.loc-chip',has_text='A-02').click();page.locator('.loc-chip',has_text='B-04').click()
+    page.get_by_placeholder('Search product, barcode, SKU, or location…').fill('Oat milk')
+    a02=page.locator('[data-loc-group="1"] .stock-card:visible');b04=page.locator('[data-loc-group="2"] .stock-card:visible')
+    expect(a02).to_have_count(1);expect(b04).to_have_count(1)
+    expect(a02.locator('.stock-card-qty')).to_contain_text('3 units');expect(b04.locator('.stock-card-qty')).to_contain_text('5 units')
+    expect(a02.locator('img')).to_have_attribute('src','/products/1/photo')
+    b04.get_by_role('link',name='Move stock').click()
+    dialog=page.locator('#stock-dialog');expect(dialog).to_be_visible()
+    dialog.locator('[data-role=to]').select_option('1');dialog.locator('input[name=quantity]').fill('9')
+    expect(dialog.locator('[data-submit]')).to_be_disabled()  # more than B-04 holds
+    dialog.locator('input[name=quantity]').fill('2')
+    expect(dialog.locator('[data-preview]')).to_contain_text('Store total stays the same')
+    dialog.locator('[data-submit]').click()
+    expect(page.get_by_role('alert')).to_contain_text('Moved 2 units of Oat milk from B-04 to A-02')
+    expect(page.locator('[data-loc-group="1"] .stock-card:visible .stock-card-qty')).to_contain_text('5 units')
+    expect(page.locator('[data-loc-group="2"] .stock-card:visible .stock-card-qty')).to_contain_text('3 units')
+    assert 'q=Oat+milk' in page.url  # selection and search kept after saving

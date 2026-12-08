@@ -107,6 +107,8 @@ class Location(Scoped, db.Model):
     bin = db.Column(db.String(40), nullable=False, default="")
     kind = db.Column(db.String(20), nullable=False, default="general")
     archived = db.Column(db.Boolean, nullable=False, default=False)
+    # Optional: how many product slots (facings/bins) this place has. None = capacity not set.
+    capacity_slots = db.Column(db.Integer, nullable=True)
     __table_args__ = (UniqueConstraint("store_id", "id"), UniqueConstraint("store_id", "code"),
                       CheckConstraint("kind IN ('shelf','backroom','general')"))
 
@@ -186,6 +188,19 @@ class StockMovement(Scoped, db.Model):
         ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
         ForeignKeyConstraint(["store_id", "actor_id"], ["user.store_id", "user.id"]),
         ForeignKeyConstraint(["store_id", "operation_id"], ["operation.store_id", "operation.id"]),
+    )
+
+
+class LocationSpace(Scoped, db.Model):
+    """Owner setting: how many units of one product fit at one location, in the product's own unit
+    (e.g. 12 carton spaces for Oat milk on Shelf A-02). Units of different products are never added together."""
+    product_id = db.Column(db.Integer, nullable=False)
+    location_id = db.Column(db.Integer, nullable=False)
+    capacity = db.Column(db.Integer, nullable=False)
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", "location_id"), CheckConstraint("capacity > 0"),
+        ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
+        ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
     )
 
 

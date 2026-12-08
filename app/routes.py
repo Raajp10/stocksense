@@ -16,7 +16,7 @@ import qrcode
 from .extensions import db
 from .models import (User, Store, Product, Supplier, Location, StockBalance, StockMovement,
     ShelfRule, PurchaseOrder, PurchaseOrderItem, StockCountRequest, Sale, DocumentImport, CountSession, CountSessionLine)
-from .services.common import DomainError, scoped, lock_store, whole, units
+from .services.common import DomainError, scoped, lock_store, whole, units, plural_unit
 from .services.inventory import execute, quantity, submit_count
 from .services.reorder import recommendations, shelf_refills
 from .services.orders import create_drafts, change_order
@@ -581,17 +581,93 @@ def manage(entity,ident=None):
 @inventory.get("/locations")
 @login_required
 def locations():
-    """Stock locations page: search locations and see what each holds."""
-    term=request.args.get("q","").lower().strip()[:100]
-    locs=[l for l in rows(Location) if term in " ".join([l.code,l.name,l.area,l.aisle,l.shelf,l.bin]).lower()]
-    stock=stock_map()  # one query instead of one per product x location
-    balances=[]
-    for loc in locs:
-        for p in rows(Product):
-            qty=stock.get((p.id,loc.id),0)
-            if qty:
-                balances.append((loc,p,qty))
-    return render_template("locations.html",locations=locs,balances=balances)
+    """Stock locations: pick places, search, see products with photos, quantities and space; add or move stock."""
+    from .services.locations import page_data
+    groups, stock, space = page_data(sid())
+    ids = {g["location"].id for g in groups}
+    picked = [int(v) for v in request.args.getlist("loc") if v.isdigit() and int(v) in ids]
+    if request.args.get("loc") is None:
+        picked = sorted(ids)  # first visit: every location selected
+    term = request.args.get("q", "").strip()[:100]
+    data = {"products": {}, "locations": {}, "stock": {}, "space": {}}
+    for g in groups:
+        loc = g["location"]
+        data["locations"][loc.id] = f"{loc.name} · {loc.code}" if loc.code not in loc.name else loc.name
+        for item in g["items"]:
+            p = item["product"]
+            data["products"][p.id] = {"name": p.name, "one": p.unit, "many": plural_unit(p.unit, 2)}
+    data["stock"] = {f"{p}:{l}": q for (p, l), q in stock.items()}
+    data["space"] = {f"{p}:{l}": c for (p, l), c in space.items()}
+    return render_template("locations.html", loc_groups=groups, picked=picked, term=term, data=data,
+                           all_products=rows(Product), token=uuid4().hex)
+
+
+def _back_to_locations():
+    """Return to the Stock locations page with the same selection and search."""
+    picked = [v for v in request.form.getlist("loc") if v.isdigit()]
+    return redirect(url_for("inventory.locations", loc=picked or "none", q=request.form.get("q", "")[:100] or None))
+
+
+@inventory.post("/locations/stock")
+@login_required
+def locations_stock():
+    """Add stock (a delivery arrived) or move stock (between places) from the Stock locations page."""
+    from .services.locations import check_room
+    kind = {"add": "receipt", "move": "transfer"}.get(request.form.get("action"))
+    try:
+        if not kind:
+            raise DomainError("Choose Add stock or Move stock.")
+        product = find(Product, whole(request.form.get("product_id"), 1), True)
+        qty = whole(request.form.get("quantity"), 1)
+        if kind == "receipt":
+            dest = scoped(Location, whole(request.form.get("destination_id"), 1), sid(), True)
+            reason = text_field("reason", 250, False)
+            if not reason:
+                raise DomainError("Enter the supplier invoice or delivery number for new stock.")
+            payload = {"product_id": product.id, "quantity": qty, "location_id": dest.id, "reason": reason}
+        else:
+            source = scoped(Location, whole(request.form.get("location_id"), 1), sid(), True)
+            dest = scoped(Location, whole(request.form.get("destination_id"), 1), sid(), True)
+            if source.id == dest.id:
+                raise DomainError("Choose two different places to move stock between.")
+            have = quantity(sid(), product.id, source.id)
+            if qty > have:
+                raise DomainError(f"Only {units(have, product.unit)} at {source.code}, so you can't move {qty}.")
+            payload = {"product_id": product.id, "quantity": qty, "location_id": source.id,
+                       "destination_id": dest.id, "reason": "Moved on Stock locations page"}
+        check_room(sid(), product, dest.id, qty, request.form.get("allow_over") == "yes")
+        result = execute(current_user, kind, payload, request.form.get("token"))
+        if result.get("duplicate"):
+            flash("Already saved; stock was not changed again.", "info")
+        elif kind == "receipt":
+            flash(f"Added {units(qty, product.unit)} of {product.name} to {dest.code}. "
+                  f"{dest.code} now has {units(quantity(sid(), product.id, dest.id), product.unit)}.", "success")
+        else:
+            flash(f"Moved {units(qty, product.unit)} of {product.name} from {source.code} to {dest.code}. "
+                  f"{source.code}: {quantity(sid(), product.id, source.id)} · {dest.code}: {quantity(sid(), product.id, dest.id)}. "
+                  f"Store total unchanged ({units(quantity(sid(), product.id), product.unit)}).", "success")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+    return _back_to_locations()
+
+
+@inventory.post("/locations/capacity")
+@owner_required
+def locations_capacity():
+    """Owner: set or clear a location's product slots and a product's space there."""
+    from .services.locations import set_capacity
+    def optional(name):
+        value = request.form.get(name, "").strip()
+        return whole(value, 1, 100_000) if value else 0
+    try:
+        loc = set_capacity(sid(), whole(request.form.get("location_id"), 1),
+            slots=optional("slots") if "slots" in request.form else None,
+            product_id=whole(request.form.get("product_id"), 1) if request.form.get("product_id") else None,
+            space=optional("space") if "space" in request.form else None)
+        flash(f"Capacity saved for {loc.code}.", "success")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+    return _back_to_locations()
 
 
 @inventory.route("/scan",methods=["GET","POST"])

@@ -20,7 +20,7 @@ def test_released_barcode_histories_merge_and_preserve_data(tmp_path,revision):
         db.session.add(product);db.session.commit();ident=product.id
         upgrade(directory=directory)
         assert db.session.get(Product,ident).barcode=='4006381333931'
-        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='c9d8e7f6a5b4'
+        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='d4a7c2e9b1f3'  # latest revision (location capacity)
         assert any('cost_cents' in c['sqltext'] for c in inspect(db.engine).get_check_constraints('product'))
         check(directory=directory)
         downgrade(directory=directory,revision=revision)

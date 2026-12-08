@@ -11,7 +11,7 @@ from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 from PIL import Image, ImageDraw, ImageFont
 from .extensions import db
-from .models import Store, User, Supplier, Location, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
+from .models import Store, User, Supplier, Location, LocationSpace, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
 from .services.inventory import execute, reconciliation
 from .services.reorder import utc_bounds
 
@@ -137,6 +137,10 @@ def seed(app, reference=None):
             movement.created_at=moment
         db.session.commit()
     db.session.add(ShelfRule(store_id=store.id,product_id=products[0].id,shelf_id=shelf.id,source_id=back.id,target=5))
+    # Fictional demo store's measured space (the backroom is left unset to show "Capacity not set").
+    shelf.capacity_slots=20;fridge.capacity_slots=6
+    for product,place,room in [(products[0],shelf,12),(products[0],back,24),(products[1],shelf,12),(products[2],shelf,10)]:
+        db.session.add(LocationSpace(store_id=store.id,product_id=product.id,location_id=place.id,capacity=room))
     # Demonstrate both order states without affecting the oat-milk example.
     products[1].reorder_level=35
     for status,product,qty in [('approved',products[1],10),('draft',products[3],7)]:

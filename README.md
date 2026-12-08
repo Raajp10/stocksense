@@ -128,7 +128,7 @@ TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=t
 
 ## Interface
 
-A green sidebar opens Overview, Products, Scan & record, Stock locations, Refill shelves, Reorder assistant, Purchase orders and Stock reviews. Owners also see supplier, location and team settings. Scan mode finds a product; the next form chooses units and locations; the confirmation page shows before/after quantities. Stock changes only after server confirmation.
+The sidebar has Overview, then folding groups: **Inventory** (Products, Scan & record, Stock locations, Refill shelves, Stock reviews), **Purchasing** (Reorder assistant, Purchase orders, Receive deliveries, Suppliers) and, for owners, **Sales** (Sales history, Import sales), **Ask StockSense** and **Settings** (Store locations, Team access). **Stock locations** lets anyone tick one or more places, search, see each product's photo, quantity and remaining space there, and add or move stock in a small dialog; owners can set measured capacity (never guessed). Scan mode finds a product; the next form chooses units and locations; the confirmation page shows before/after quantities. Stock changes only after server confirmation.
 
 ![Overview](docs/screenshots/overview.png)
 

@@ -21,7 +21,7 @@
     <a class="{{'active' if active else ''}}" href="{{url_for(endpoint,**kwargs)}}"{% if active %} aria-current="page"{% endif %}><span>{{icon}}</span>{{label}}{% if endpoint=='orders.reorder' and low_stock_count %}<em class="nav-badge" title="{{low_stock_count}} {{'product' if low_stock_count==1 else 'products'}} at or below reorder level">{{low_stock_count}}<span class="visually-hidden"> {{'product' if low_stock_count==1 else 'products'}} low on stock</span></em>{% endif %}</a>
   {%- endmacro %}
   {# Each group: (title, icon, [(endpoint, label, icon, active, url kwargs)]). Groups open by themselves when they hold the current page. #}
-  {% set groups=[
+  {% set nav_groups=[
     ('Inventory','▦',[
       ('catalog.products','Products','▦',ep.startswith('catalog.product') or ep.startswith('catalog_import.') or ep in ('catalog.products','catalog.label','catalog.categories'),{}),
       ('inventory.scan','Scan & record','⌗',ep in ('inventory.scan','inventory.action'),{}),
@@ -40,7 +40,7 @@
   <div class="sidebar-menu" id="sidebar-menu">
   <nav class="side-nav" aria-label="Main navigation">
     {{ link('dashboard.index','Overview','◈',ep=='dashboard.index') }}
-    {% for title,icon,items in groups %}{% set open=items|selectattr(3)|list %}
+    {% for title,icon,items in nav_groups %}{% set open=items|selectattr(3)|list %}
     <details class="nav-group"{% if open %} open{% endif %}><summary><span>{{icon}}</span>{{title}}{% if title=='Purchasing' and low_stock_count and not open %}<em class="nav-badge" aria-hidden="true">{{low_stock_count}}</em>{% endif %}</summary>
       <div class="nav-group-items">{% for endpoint,label,i,active,kw in items %}{{ link(endpoint,label,i,active,kw) }}{% endfor %}</div>
     </details>
