@@ -1,0 +1,18 @@
+{# locations_archived.html: archived stock locations - restore, or delete for good when never used. -#}
+{% extends 'base.html' %}{% block content %}
+{% set owner=current_user.role=='owner' %}
+<a class="back-link" href="{{url_for('inventory.locations')}}">← Stock locations</a>
+<h1>Archived locations</h1>
+<p class="muted">Archived places are hidden everywhere but keep their history. Restore one to use it again. A place that never held stock can be deleted for good.</p>
+{% for g in loc_groups %}{% set l=g.location %}
+<section class="panel loc-archived-row">
+  <div><h2>{{l.name}} <span class="muted">· {{l.code}}</span></h2><small class="muted">{{g.type}}{% if l.description %} · {{l.description}}{% endif %}</small></div>
+  <div class="button-row">
+    <a class="btn btn-sm btn-link" href="{{url_for('inventory.location_history',ident=l.id)}}">View history</a>
+    {% if owner %}<form method="post" action="{{url_for('inventory.locations_change',ident=l.id,change='restore')}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-primary">Restore</button></form>
+    {% if g.delete_problem %}<span class="small muted" title="{{g.delete_problem}}">Can’t delete: has stock history</span>
+    {% else %}<form method="post" action="{{url_for('inventory.locations_change',ident=l.id,change='delete')}}" data-confirm="Delete {{l.code}} for good? This can’t be undone."><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-outline-danger">Delete for good</button></form>{% endif %}{% endif %}
+  </div>
+</section>
+{% else %}<div class="panel empty-state"><h2>No archived locations</h2><p class="muted mb-0">Archive a place from its ⋯ menu on Stock locations.</p></div>{% endfor %}
+{% endblock %}

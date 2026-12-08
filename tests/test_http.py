@@ -121,7 +121,7 @@ def test_staff_direct_count_order_and_export_denials(client,owner,product):
 
 def test_location_archive_stock_and_rule_guard(signed_in):
     response=signed_in.post('/locations/1/archive',follow_redirects=True)
-    assert b'Move stock and resolve' in response.data
+    assert b'still has stock' in response.data
 
 
 def test_product_image_survives_new_application(app,signed_in,tmp_path):

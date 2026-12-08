@@ -64,7 +64,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `common.py` | `DomainError`, `scoped()` (store-safe lookup), `lock_store()` (write lock + role check), `whole()` (number validation) |
 | `inventory.py` | **Stock engine.** `execute()` records sale, receipt, transfer, opening, order receipt, bill receipt, reversal or count approval atomically, with duplicate-submit protection. `reconciliation()` |
 | `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − stock − incoming`, plus shelf refill suggestions |
-| `locations.py` | **Stock locations page**: products per place with quantities, owner-set capacity (product slots per place, space per product in its own unit) and the room check before adding or moving stock |
+| `locations.py` | **Stock locations page**: products per place with quantities, owner-set capacity (product slots per place, space per product in its own unit), per-place minimum/target levels, the room check (owner override needs a reason), add/edit locations (type, description, directions, parent, status, photo), archive/restore/delete-if-unused rules, history and undo of a move |
 | `orders.py` | Draft purchase orders per supplier; edit, approve (override reason if over the suggestion), cancel |
 | `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |
 | `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |

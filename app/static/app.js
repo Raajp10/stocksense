@@ -15,6 +15,11 @@ if(!reduceMotion)document.querySelectorAll('.stats .stat h2').forEach(el=>{
 });
 // Print buttons (labels, count sheets).
 document.querySelectorAll('[data-print]').forEach(button=>button.addEventListener('click',()=>window.print()));
+// Ask first for forms that can't be taken back lightly (archive, delete, undo). Capture phase: runs before the guard below.
+document.addEventListener('submit',event=>{
+  const text=event.target.dataset&&event.target.dataset.confirm;
+  if(text&&!window.confirm(text))event.preventDefault();
+},true);
 // Prevent double-submitting any form (a second click is ignored while the first is sending).
 document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',event=>{
   if(event.defaultPrevented)return;

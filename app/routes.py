@@ -228,7 +228,8 @@ def product_edit(ident=None):
             values = dict(name=text_field("name",120), sku=text_field("sku",60),
                 description=text_field("description",1000,False), category=category,
                 unit=unit, cost_cents=cents("cost"), price_cents=cents("price"),
-                reorder_level=whole(request.form.get("reorder_level")), supplier_id=supplier_id)
+                reorder_level=whole(request.form.get("reorder_level")), supplier_id=supplier_id,
+                storage=request.form.get("storage") if request.form.get("storage") in ("ambient", "chilled", "frozen") else None)
             photo = request.files.get("photo")
             if photo and photo.filename:
                 photo_key = save_image(photo)  # validated + resized; removed again below if saving fails
@@ -416,12 +417,10 @@ def archive(entity,ident):
                 CountSession.store_id==sid(),CountSession.status.in_(['counting','submitted']),reference==ident).limit(1)):
                 raise DomainError('Resolve active stock review sheets before archiving this record.')
         if model == Location:
-            in_stock = db.session.scalar(select(func.count()).select_from(StockBalance).where(StockBalance.store_id==sid(),StockBalance.location_id==ident,StockBalance.quantity>0))
-            pending = db.session.scalar(select(func.count()).select_from(StockCountRequest).where(StockCountRequest.store_id==sid(),StockCountRequest.location_id==ident,StockCountRequest.status=="pending"))
-            open_lines = db.session.scalar(select(func.count()).select_from(PurchaseOrderItem).join(PurchaseOrder,PurchaseOrder.id==PurchaseOrderItem.order_id).where(PurchaseOrder.store_id==sid(),PurchaseOrder.status.in_(["draft","approved"]),PurchaseOrderItem.destination_id==ident))
-            rules = db.session.scalar(select(func.count()).select_from(ShelfRule).where(ShelfRule.store_id==sid(),or_(ShelfRule.shelf_id==ident,ShelfRule.source_id==ident)))
-            if in_stock or pending or open_lines or rules:
-                raise DomainError("Move stock and resolve counts, order lines and shelf rules before archiving this location.")
+            from .services.locations import archive_problem
+            problem = archive_problem(sid(), ident)
+            if problem:
+                raise DomainError(f"Can't archive this location yet. {problem}")
         elif model == Product:
             if db.session.scalar(select(StockCountRequest.id).where(StockCountRequest.store_id==sid(),StockCountRequest.product_id==ident,StockCountRequest.status=='pending').limit(1)):
                 raise DomainError('Resolve pending physical counts before archiving this product.')
@@ -550,7 +549,9 @@ def manage(entity,ident=None):
                 kind=request.form.get("kind")
                 if kind not in ("shelf","backroom","general"):
                     raise DomainError("Select a valid location type.")
-                values=dict(name=text_field("name"),code=text_field("code",40),kind=kind,
+                from .services.locations import PLACE_TYPES
+                keep=obj.place_type if obj and obj.place_type in PLACE_TYPES and PLACE_TYPES[obj.place_type][1]==kind else None
+                values=dict(name=text_field("name"),code=text_field("code",40),kind=kind,place_type=keep,
                     **{k:text_field(k,40 if k!="area" else 60,False) for k in ("area","aisle","shelf","bin")})
             else:
                 email=text_field("email",150).lower()
@@ -581,74 +582,147 @@ def manage(entity,ident=None):
 @inventory.get("/locations")
 @login_required
 def locations():
-    """Stock locations: pick places, search, see products with photos, quantities and space; add or move stock."""
-    from .services.locations import page_data
-    groups, stock, space = page_data(sid())
+    """Stock locations: pick places, search, see products with photos, quantities and space; act on stock."""
+    from .services import locations as svc
+    if request.args.get("show") == "archived":
+        groups, _, _ = svc.page_data(sid(), archived=True)
+        for g in groups:
+            g["delete_problem"] = svc.delete_problem(sid(), g["location"].id)
+        return render_template("locations_archived.html", loc_groups=groups)
+    groups, stock, space = svc.page_data(sid())
     ids = {g["location"].id for g in groups}
     picked = [int(v) for v in request.args.getlist("loc") if v.isdigit() and int(v) in ids]
     if request.args.get("loc") is None:
         picked = sorted(ids)  # first visit: every location selected
     term = request.args.get("q", "").strip()[:100]
-    data = {"products": {}, "locations": {}, "stock": {}, "space": {}}
+    data = {"products": {}, "locations": {}, "stock": {}, "space": {}, "plans": {}, "kinds": {}, "status": {}}
     for g in groups:
         loc = g["location"]
         data["locations"][loc.id] = f"{loc.name} · {loc.code}" if loc.code not in loc.name else loc.name
+        data["kinds"][loc.id] = loc.kind
+        data["status"][loc.id] = loc.status
+        data.setdefault("meta", {})[loc.id] = {"name": loc.name, "code": loc.code, "type": svc.place_type(loc),
+            "description": loc.description, "directions": loc.directions, "parent": loc.parent_id or "",
+            "status": loc.status, "photo": bool(loc.image_key)}
         for item in g["items"]:
             p = item["product"]
             data["products"][p.id] = {"name": p.name, "one": p.unit, "many": plural_unit(p.unit, 2)}
+            data["plans"][f"{p.id}:{loc.id}"] = {"min": item["minimum"], "target": item["target"], "slots": item["slots"]}
+    for p in rows(Product):
+        data["products"].setdefault(p.id, {"name": p.name, "one": p.unit, "many": plural_unit(p.unit, 2)})
+    for p in rows(Product):  # storage warnings for the dialogs' previews
+        for g in groups:
+            problem = svc.storage_problem(p, g["location"])
+            if problem:
+                data.setdefault("unsuitable", {})[f"{p.id}:{g['location'].id}"] = problem
     data["stock"] = {f"{p}:{l}": q for (p, l), q in stock.items()}
     data["space"] = {f"{p}:{l}": c for (p, l), c in space.items()}
+    archived = db.session.scalar(select(func.count()).select_from(Location).where(Location.store_id == sid(),
+                                                                                  Location.archived.is_(True)))
     return render_template("locations.html", loc_groups=groups, picked=picked, term=term, data=data,
-                           all_products=rows(Product), token=uuid4().hex)
+                           all_products=rows(Product), token=uuid4().hex, place_types=svc.PLACE_TYPES,
+                           statuses=svc.STATUSES, archived_count=archived)
 
 
-def _back_to_locations():
-    """Return to the Stock locations page with the same selection and search."""
+def _back_to_locations(reveal=None):
+    """Return to the Stock locations page with the same selection and search. The page restores the scroll
+    position itself; `reveal` (a new or restored place) is added to the selection and scrolled to."""
     picked = [v for v in request.form.getlist("loc") if v.isdigit()]
-    return redirect(url_for("inventory.locations", loc=picked or "none", q=request.form.get("q", "")[:100] or None))
+    if reveal and str(reveal) not in picked:
+        picked.append(str(reveal))
+    url = url_for("inventory.locations", loc=picked or "none", q=request.form.get("q", "")[:100] or None)
+    return redirect(url + (f"#loc-{reveal}" if reveal else ""))
+
+
+def _expected(name, product_id, location_id):
+    """Refuse when stock changed since the dialog was opened (someone else moved or sold it meanwhile)."""
+    raw = request.form.get(name, "")
+    if raw.strip().lstrip("-").isdigit():
+        now = quantity(sid(), product_id, location_id)
+        if int(raw) != now:
+            loc = scoped(Location, location_id, sid())
+            raise DomainError(f"Stock at {loc.code} changed while you were working: it is now {now}, not {raw}. "
+                              "Nothing was saved. Check the new number and try again.")
 
 
 @inventory.post("/locations/stock")
 @login_required
 def locations_stock():
-    """Add stock (a delivery arrived) or move stock (between places) from the Stock locations page."""
+    """Add (receive), move, refill or count stock from the Stock locations page."""
     from .services.locations import check_room
-    kind = {"add": "receipt", "move": "transfer"}.get(request.form.get("action"))
+    action = request.form.get("action")
+    kind = {"add": "receipt", "move": "transfer", "refill": "transfer"}.get(action)
     try:
-        if not kind:
-            raise DomainError("Choose Add stock or Move stock.")
+        if action not in ("add", "move", "refill", "count"):
+            raise DomainError("Choose Add, Move, Refill or Count.")
         product = find(Product, whole(request.form.get("product_id"), 1), True)
-        qty = whole(request.form.get("quantity"), 1)
-        if kind == "receipt":
-            dest = scoped(Location, whole(request.form.get("destination_id"), 1), sid(), True)
+        if action == "count":
+            place = scoped(Location, whole(request.form.get("location_id"), 1), sid(), True)
+            counted = whole(request.form.get("counted"), 0, 1_000_000)
+            _expected("expected_from", product.id, place.id)
+            before = quantity(sid(), product.id, place.id)
             reason = text_field("reason", 250, False)
+            if counted != before and not reason:
+                raise DomainError(f"The count ({counted}) differs from StockSense ({before}). "
+                                  "Add a short reason, such as “found behind other boxes” or “damaged, thrown away”.")
+            if counted == before:
+                flash(f"Count matches: {units(counted, product.unit)} of {product.name} at {place.code}. Nothing changed.", "success")
+                return _back_to_locations()
+            count = submit_count(current_user, product.id, place.id, counted, reason)
+            if current_user.role == "owner":
+                execute(current_user, "adjustment", {"count_id": count.id}, uuid4().hex)
+                flash(f"Count saved: {place.code} now has {units(counted, product.unit)} of {product.name} "
+                      f"(was {before}).", "success")
+            else:
+                flash(f"Count sent to the owner: {units(counted, product.unit)} of {product.name} at {place.code} "
+                      f"(system says {before}). Stock changes once it's approved.", "success")
+            return _back_to_locations()
+        qty = whole(request.form.get("quantity"), 1)
+        dest = scoped(Location, whole(request.form.get("destination_id"), 1), sid(), True)
+        override = text_field("override_reason", 200, False) if request.form.get("allow_over") == "yes" else ""
+        if kind == "receipt":
+            reason = text_field("reason", 200, False)
             if not reason:
                 raise DomainError("Enter the supplier invoice or delivery number for new stock.")
-            payload = {"product_id": product.id, "quantity": qty, "location_id": dest.id, "reason": reason}
+            _expected("expected_to", product.id, dest.id)
+            extra = check_room(sid(), product, dest.id, qty, override, current_user.role == "owner")
+            payload = {"product_id": product.id, "quantity": qty, "location_id": dest.id, "reason": reason + extra}
         else:
             source = scoped(Location, whole(request.form.get("location_id"), 1), sid(), True)
-            dest = scoped(Location, whole(request.form.get("destination_id"), 1), sid(), True)
             if source.id == dest.id:
                 raise DomainError("Choose two different places to move stock between.")
+            _expected("expected_from", product.id, source.id)
+            _expected("expected_to", product.id, dest.id)
             have = quantity(sid(), product.id, source.id)
             if qty > have:
                 raise DomainError(f"Only {units(have, product.unit)} at {source.code}, so you can't move {qty}.")
+            extra = check_room(sid(), product, dest.id, qty, override, current_user.role == "owner")
+            word = "Refilled" if action == "refill" else "Moved"
             payload = {"product_id": product.id, "quantity": qty, "location_id": source.id,
-                       "destination_id": dest.id, "reason": "Moved on Stock locations page"}
-        check_room(sid(), product, dest.id, qty, request.form.get("allow_over") == "yes")
+                       "destination_id": dest.id, "reason": f"{word} on Stock locations page{extra}"}
         result = execute(current_user, kind, payload, request.form.get("token"))
+        from .services.locations import storage_problem
+        warning = storage_problem(product, dest)
+        if warning and not result.get("duplicate"):
+            flash(f"Check where {product.name} is kept: {warning}", "warning")
         if result.get("duplicate"):
             flash("Already saved; stock was not changed again.", "info")
         elif kind == "receipt":
             flash(f"Added {units(qty, product.unit)} of {product.name} to {dest.code}. "
                   f"{dest.code} now has {units(quantity(sid(), product.id, dest.id), product.unit)}.", "success")
         else:
-            flash(f"Moved {units(qty, product.unit)} of {product.name} from {source.code} to {dest.code}. "
+            flash(f"{'Refilled' if action == 'refill' else 'Moved'} {units(qty, product.unit)} of {product.name} "
+                  f"from {source.code} to {dest.code}. "
                   f"{source.code}: {quantity(sid(), product.id, source.id)} · {dest.code}: {quantity(sid(), product.id, dest.id)}. "
                   f"Store total unchanged ({units(quantity(sid(), product.id), product.unit)}).", "success")
     except (DomainError, IntegrityError, OperationalError) as exc:
         fail(exc)
     return _back_to_locations()
+
+
+def _optional_whole(name, low=0, high=100_000):
+    value = request.form.get(name, "").strip()
+    return whole(value, low, high) if value else None
 
 
 @inventory.post("/locations/capacity")
@@ -670,6 +744,170 @@ def locations_capacity():
     return _back_to_locations()
 
 
+@inventory.post("/locations/plan")
+@owner_required
+def locations_plan():
+    """Owner: assign a product to a place with minimum/target levels, slot need and space; or unassign it."""
+    from .services.locations import set_plan
+    try:
+        remove = request.form.get("remove") == "yes"
+        space = _optional_whole("space", 1)
+        loc, product = set_plan(sid(), whole(request.form.get("location_id"), 1), whole(request.form.get("product_id"), 1),
+            minimum=None if remove else _optional_whole("minimum"), target=None if remove else _optional_whole("target", 1),
+            slots=1 if remove else (_optional_whole("slots", 1, 50) or 1),
+            space=None if remove else (space or 0), remove=remove)
+        flash(f"{product.name} {'unassigned from' if remove else 'saved at'} {loc.code}.", "success")
+        from .services.locations import storage_problem
+        if not remove and storage_problem(product, loc):
+            flash(f"Check where {product.name} is kept: {storage_problem(product, loc)}", "warning")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+    return _back_to_locations()
+
+
+@inventory.post("/locations/save")
+@owner_required
+def locations_save():
+    """Owner: add a new location or edit one (name, code, type, description, directions, parent, status, photo)."""
+    from .services.locations import save_location
+    ident = request.form.get("location_id", "").strip()
+    key = None
+    anchor = None
+    try:
+        lock_store(current_user, True)
+        loc = find(Location, whole(ident, 1), True) if ident else None
+        values = dict(name=text_field("name", 100), code=text_field("code", 40), place_type=request.form.get("place_type", ""),
+                      description=text_field("description", 500, False), directions=text_field("directions", 500, False),
+                      parent_id=_optional_whole("parent_id", 1, 10**9), status=request.form.get("status", "active"))
+        loc = save_location(sid(), loc, values)
+        upload = request.files.get("photo")
+        old = None
+        if upload and upload.filename:
+            key = save_image(upload)
+            old, loc.image_key = loc.image_key, key
+        elif request.form.get("remove_photo") == "yes":
+            old, loc.image_key = loc.image_key, None
+        db.session.commit()
+        remove_image(old)
+        anchor = loc.id
+        flash(f"{'Saved' if ident else 'Added'} {loc.name} ({loc.code}).", "success")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        db.session.rollback()
+        fail(exc)
+        if key:
+            remove_image(key)
+    return _back_to_locations(anchor)
+
+
+@inventory.get("/locations/<int:ident>/photo")
+@login_required
+def location_photo(ident):
+    """Serve a location's photo (helps staff find the right place)."""
+    loc = find(Location, ident)
+    if not loc.image_key:
+        abort(404)
+    return send_from_directory(current_app.config["UPLOAD_DIR"], loc.image_key, max_age=0)
+
+
+@inventory.post("/locations/<int:ident>/<change>")
+@owner_required
+def locations_change(ident, change):
+    """Owner: archive, restore or permanently delete (unused only) a location.
+    Also serves the archive/restore buttons on Settings → Store locations, which go back there."""
+    from .services.locations import archive_problem, delete_location
+    if change not in ("archive", "restore", "delete"):
+        abort(404)
+    if "/manage/locations" in (request.referrer or "") and change != "delete":
+        locations_change_inner(ident, change, archive_problem, delete_location)  # flashes the result
+        return redirect(url_for("catalog.manage", entity="locations"))
+    return locations_change_inner(ident, change, archive_problem, delete_location)
+
+
+def locations_change_inner(ident, change, archive_problem, delete_location):
+    """Archive / restore / delete one location and pick where to go next."""
+    try:
+        lock_store(current_user, True)
+        loc = find(Location, ident)
+        if change == "archive":
+            problem = archive_problem(sid(), ident)
+            if problem:
+                raise DomainError(f"Can't archive {loc.code} yet. {problem}")
+            loc.archived = True
+            db.session.commit()
+            flash(f"Archived {loc.code}. Its history is kept; find it under Archived to restore it.", "success")
+        elif change == "restore":
+            if loc.parent_id and db.session.get(Location, loc.parent_id).archived:
+                loc.parent_id = None  # its parent is archived: bring it back at the top level
+            loc.archived = False
+            db.session.commit()
+            flash(f"Restored {loc.code}.", "success")
+            return _back_to_locations(ident)
+        else:
+            code, image = delete_location(sid(), ident)
+            db.session.commit()
+            remove_image(image)
+            flash(f"Deleted {code} for good.", "success")
+            return redirect(url_for("inventory.locations", show="archived"))
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        db.session.rollback()
+        fail(exc)
+        if change != "archive":
+            return redirect(url_for("inventory.locations", show="archived"))
+    return _back_to_locations()
+
+
+@inventory.get("/locations/<int:ident>/history")
+@login_required
+def location_history(ident):
+    """Everything that happened at one location, newest first; the owner can undo a move."""
+    from .services.locations import history, type_label
+    loc = find(Location, ident)
+    return render_template("location_history.html", loc=loc, rows=history(sid(), ident), type_label=type_label(loc),
+                           token=uuid4().hex, zone=db.session.get(Store, sid()).timezone)
+
+
+@inventory.post("/locations/undo/<int:operation_id>")
+@owner_required
+def location_undo(operation_id):
+    """Owner: put a move back (a new reverse move is recorded; nothing is erased)."""
+    from .services.locations import undo_payload
+    back = whole(request.form.get("location_id"), 1) if request.form.get("location_id", "").isdigit() else None
+    try:
+        product, payload = undo_payload(sid(), operation_id)
+        result = execute(current_user, "transfer", payload, request.form.get("token"))
+        if result.get("duplicate"):
+            flash("Already undone.", "info")
+        else:
+            flash(f"Move undone: {units(payload['quantity'], product.unit)} of {product.name} returned.", "success")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+    return redirect(url_for("inventory.location_history", ident=back) if back else url_for("inventory.locations"))
+
+
+@inventory.get("/locations/<int:ident>/qr.png")
+@login_required
+def location_qr(ident):
+    """QR code for a location label: scanning it in Scan & record opens this place on Stock locations."""
+    loc = find(Location, ident)
+    buffer = BytesIO()
+    qrcode.make(f"stocksense:v1:location:{loc.id}").save(buffer, format="PNG")
+    buffer.seek(0)
+    return send_file(buffer, mimetype="image/png")
+
+
+@inventory.get("/locations/<int:ident>/label")
+@login_required
+def location_label(ident):
+    """Printable QR label for a shelf, fridge or bin."""
+    from .services.locations import type_label
+    loc = find(Location, ident)
+    try:
+        copies = min(max(int(request.args.get("copies", 1)), 1), 12)
+    except ValueError:
+        copies = 1
+    return render_template("location_label.html", loc=loc, copies=copies, type_label=type_label(loc))
+
+
 @inventory.route("/scan",methods=["GET","POST"])
 @login_required
 def scan():
@@ -679,7 +917,12 @@ def scan():
         abort(400)
     if request.method=="POST":
         try:
-            p=resolve(sid(),request.form.get("code",""))
+            scanned=request.form.get("code","").strip()
+            place=re.fullmatch(r"stocksense:v1:location:(\d{1,9})",scanned)
+            if place:  # a location label: open that place on Stock locations
+                loc=scoped(Location,int(place.group(1)),sid(),True)
+                return redirect(url_for("inventory.locations",loc=loc.id)+f"#loc-{loc.id}")
+            p=resolve(sid(),scanned)
             if request.values.get("order_id"):
                 order=find(PurchaseOrder,whole(request.values["order_id"],1))
                 if p.id not in {i.product_id for i in order.items}:

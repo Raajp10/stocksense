@@ -11,7 +11,7 @@ from sqlalchemy import select
 from werkzeug.security import generate_password_hash
 from PIL import Image, ImageDraw, ImageFont
 from .extensions import db
-from .models import Store, User, Supplier, Location, LocationSpace, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
+from .models import Store, User, Supplier, Location, LocationSpace, LocationProduct, Product, ShelfRule, Sale, StockMovement, PurchaseOrder, PurchaseOrderItem, now
 from .services.inventory import execute, reconciliation
 from .services.reorder import utc_bounds
 
@@ -79,9 +79,12 @@ def seed(app, reference=None):
         lead_time_days=lead,safety_days=2) for name,domain,lead,phone in [('Midwest Dairy','midwest',3,'(219) 555-0142'),
         ('CupCo Supplies','cupco',5,'(219) 555-0177'),('Sunrise Pantry','sunrise',2,'(219) 555-0190')]]
     db.session.add_all(suppliers)
-    shelf=Location(store_id=store.id,code='A-02',name='Shelf A-02',kind='shelf',area='Sales floor',aisle='A',shelf='02',bin='Front')
-    back=Location(store_id=store.id,code='B-04',name='Backroom B-04',kind='backroom',area='Backroom',aisle='B',shelf='04',bin='Reserve')
-    fridge=Location(store_id=store.id,code='F-01',name='Fridge F-01',kind='general',area='Counter',aisle='F',shelf='01',bin='Cold')
+    shelf=Location(store_id=store.id,code='A-02',name='Shelf A-02',kind='shelf',area='Sales floor',aisle='A',shelf='02',bin='Front',place_type='shelf',
+        description='Main shelf on the sales floor',directions='First aisle on the left as you walk in')
+    back=Location(store_id=store.id,code='B-04',name='Backroom B-04',kind='backroom',area='Backroom',aisle='B',shelf='04',bin='Reserve',place_type='backroom',
+        description='Reserve stock for refilling the floor',directions='Through the staff door, second rack')
+    fridge=Location(store_id=store.id,code='F-01',name='Fridge F-01',kind='general',area='Counter',aisle='F',shelf='01',bin='Cold',place_type='fridge',
+        description='Glass-door fridge for milk',directions='Behind the counter, under the coffee machine')
     db.session.add_all([shelf,back,fridge]);db.session.flush()
     names=['Oat milk','Almond milk','Whole milk','12 oz cups','12 oz lids','Paper napkins','Coffee beans','Earl Grey tea','Cocoa powder','Vanilla syrup','Caramel syrup','Sugar sachets','Croissants','Granola bars','Sparkling water','Orange juice','New seasonal blend','Gift cards']
     # Printable demo barcodes (DEMO/barcodes/demo_barcodes.pdf): valid EAN-13 codes in the GS1 in-store
@@ -141,6 +144,8 @@ def seed(app, reference=None):
     shelf.capacity_slots=20;fridge.capacity_slots=6
     for product,place,room in [(products[0],shelf,12),(products[0],back,24),(products[1],shelf,12),(products[2],shelf,10)]:
         db.session.add(LocationSpace(store_id=store.id,product_id=product.id,location_id=place.id,capacity=room))
+    # Levels for the Stock locations demo: whole milk on the shelf should never drop below 4.
+    db.session.add(LocationProduct(store_id=store.id,product_id=products[2].id,location_id=shelf.id,minimum=4,target=10))
     # Demonstrate both order states without affecting the oat-milk example.
     products[1].reorder_level=35
     for status,product,qty in [('approved',products[1],10),('draft',products[3],7)]:

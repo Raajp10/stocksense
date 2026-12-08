@@ -1,0 +1,17 @@
+{# location_history.html: every stock change at one location; the owner can undo a move (recorded as a new move). -#}
+{% extends 'base.html' %}{% block content %}
+{% set owner=current_user.role=='owner' %}
+<a class="back-link" href="{{url_for('inventory.locations',loc=loc.id) if not loc.archived else url_for('inventory.locations',show='archived')}}">← Stock locations</a>
+<h1>{{loc.name}} <span class="muted">· {{loc.code}}</span></h1>
+<p class="muted">{{type_label}} · history of everything added, removed, moved or counted here, newest first.{% if owner %} Undoing a move records a new move back, so nothing is erased.{% endif %}</p>
+<section class="panel"><div class="table-responsive"><table class="table">
+<thead><tr><th>When</th><th>Product</th><th>What happened</th><th class="text-end">Change</th><th>By</th><th>Note</th>{% if owner %}<th></th>{% endif %}</tr></thead>
+<tbody>{% for r in rows %}{% set m=r.movement %}<tr>
+  <td class="muted small">{{m.created_at|localtime(zone)}}</td>
+  <td><a href="{{url_for('catalog.product_detail',ident=r.product.id)}}">{{r.product.name}}</a></td>
+  <td><span class="badge soft">{{ {'transfer':'Move','receipt':'Added','sale':'Sale','waste':'Waste','adjustment':'Count','opening':'Opening'}.get(m.kind, m.kind|replace('_',' ')|title) }}</span>{% if r.route %} <small class="muted">{{r.route}}</small>{% endif %}</td>
+  <td class="text-end {{'positive' if m.delta>0 else ''}}">{{'+' if m.delta>0 else ''}}{{m.delta}}</td>
+  <td>{{r.who}}</td><td class="small">{{m.reason}}</td>
+  {% if owner %}<td>{% if r.can_undo and m.delta>0 %}<form method="post" action="{{url_for('inventory.location_undo',operation_id=m.operation_id)}}" data-confirm="Undo this move? The stock goes back to where it came from."><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}{{m.operation_id}}"><input type="hidden" name="location_id" value="{{loc.id}}"><button class="btn btn-sm btn-outline-secondary">Undo move</button></form>{% elif r.undone and m.delta>0 %}<small class="muted">Undone</small>{% endif %}</td>{% endif %}
+</tr>{% else %}<tr><td colspan="7" class="muted">Nothing has happened here yet.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

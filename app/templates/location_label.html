@@ -1,0 +1,9 @@
+{# location_label.html: printable QR label for a location; scanning it opens the place on Stock locations. -#}
+{% extends 'base.html' %}{% block content %}
+<a class="back-link no-print" href="{{url_for('inventory.locations',loc=loc.id)}}">← Stock locations</a>
+<h1 class="no-print">Print a location label</h1>
+<p class="muted no-print">Stick this on the {{type_label|lower}}. Scanning it with <strong>Scan &amp; record</strong> opens this place, so anyone can see what should be here.</p>
+<form class="label-options no-print" method="get" data-autosubmit><label class="check">Copies <select class="form-select form-select-sm" name="copies">{% for n in [1,2,4,6] %}<option value="{{n}}" {{'selected' if n==copies}}>{{n}}</option>{% endfor %}</select></label><button class="btn btn-sm btn-outline-secondary" data-autosubmit-fallback>Update preview</button></form>
+<div class="label-sheet">{% for _ in range(copies) %}<section class="qr-label"><img src="{{url_for('inventory.location_qr',ident=loc.id)}}" alt="QR code for {{loc.name}}"><h2>{{loc.code}}</h2><p class="label-code">{{loc.name}}</p><small>{{type_label}} · STOCKSENSE</small></section>{% endfor %}</div>
+<button class="btn btn-primary no-print mt-4" data-print>Print {{copies}} label{{'s' if copies>1}}</button>
+{% endblock %}

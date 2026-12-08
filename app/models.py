@@ -76,6 +76,7 @@ class Product(Scoped, db.Model):
     image_key = db.Column(db.String(100))
     qr_token = db.Column(db.String(32), nullable=False, unique=True, default=token)
     barcode = db.Column(db.String(48))  # Manufacturer UPC/EAN/Code128 printed on the item.
+    storage = db.Column(db.String(20), nullable=True)  # ambient | chilled | frozen; None = not set
     category = db.Column(db.String(60), nullable=False, default="General")
     unit = db.Column(db.String(30), nullable=False, default="unit")
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
@@ -109,6 +110,14 @@ class Location(Scoped, db.Model):
     archived = db.Column(db.Boolean, nullable=False, default=False)
     # Optional: how many product slots (facings/bins) this place has. None = capacity not set.
     capacity_slots = db.Column(db.Integer, nullable=True)
+    # Details shown on the Stock locations page. place_type is the owner's word (fridge, freezer…);
+    # `kind` stays the coarse shelf/backroom/general used by refills and sorting.
+    place_type = db.Column(db.String(20), nullable=True)
+    description = db.Column(db.String(500), nullable=False, default="", server_default="")
+    directions = db.Column(db.String(500), nullable=False, default="", server_default="")
+    parent_id = db.Column(db.Integer, nullable=True)  # checked in code: same store, no loops
+    status = db.Column(db.String(20), nullable=False, default="active", server_default="active")  # active | unavailable
+    image_key = db.Column(db.String(100), nullable=True)
     __table_args__ = (UniqueConstraint("store_id", "id"), UniqueConstraint("store_id", "code"),
                       CheckConstraint("kind IN ('shelf','backroom','general')"))
 
@@ -199,6 +208,22 @@ class LocationSpace(Scoped, db.Model):
     capacity = db.Column(db.Integer, nullable=False)
     __table_args__ = (
         UniqueConstraint("store_id", "product_id", "location_id"), CheckConstraint("capacity > 0"),
+        ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
+        ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
+    )
+
+
+class LocationProduct(Scoped, db.Model):
+    """Owner plan for one product at one place: it belongs here, the minimum to keep, the target to refill to,
+    and how many of the place's product slots it takes (wide items can need more than one)."""
+    product_id = db.Column(db.Integer, nullable=False)
+    location_id = db.Column(db.Integer, nullable=False)
+    minimum = db.Column(db.Integer, nullable=True)
+    target = db.Column(db.Integer, nullable=True)
+    slots = db.Column(db.Integer, nullable=False, default=1, server_default="1")
+    __table_args__ = (
+        UniqueConstraint("store_id", "product_id", "location_id"), CheckConstraint("slots >= 1"),
+        CheckConstraint("minimum IS NULL OR minimum >= 0"), CheckConstraint("target IS NULL OR target >= 1"),
         ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
         ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
     )

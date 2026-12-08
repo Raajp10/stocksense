@@ -95,6 +95,11 @@ def execute(actor, kind, payload, token):
             reason = str(payload.get("reason", "")).strip()
             if kind == "receipt" and not reason:
                 raise DomainError("Enter the supplier/delivery reference.")
+            if kind == "sale":
+                place = scoped(Location, source, actor.store_id)
+                if place.status == "unavailable":
+                    raise DomainError(f"{place.code} is marked unavailable, so sales can't come from it. "
+                                      "Choose another place, or make it active on Stock locations.")
             if kind == "waste" and not reason.lower().startswith(WASTE_REASONS):
                 raise DomainError("Choose why the stock is being thrown away (expired, damaged, spoiled or other).")
             if kind == "opening" and db.session.scalar(select(StockMovement.id).where(

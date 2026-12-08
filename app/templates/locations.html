@@ -1,18 +1,19 @@
-{# locations.html: Stock locations - search, pick places, see products (photo, quantity, space) grouped by place; add or move stock. -#}
+{# locations.html: Stock locations - search, pick places, see products (photo, quantity, space) grouped by place; add, move, refill or count stock. Extra settings live in each place's ⋯ menu. -#}
 {% extends 'base.html' %}
 {% block head %}<script defer src="{{url_for('static',filename='locations.js')}}"></script>{% endblock %}
 {% block content %}
 {% set owner=current_user.role=='owner' %}
-{% macro place(l) %}{{l.kind|title}} · {{l.code}}{% endmacro %}
-<div class="loc-heading"><div><span class="eyebrow">Inventory</span><h1>Stock locations</h1><p class="muted mb-0">Pick one or more places to see what’s there, then add or move stock.</p></div></div>
+{% macro place(g) %}{{g.type}} · {{g.location.code}}{% endmacro %}
+<div class="loc-heading"><div><span class="eyebrow">Inventory</span><h1>Stock locations</h1><p class="muted mb-0">Pick one or more places to see what’s there, then add, move, refill or count stock.</p></div>
+  <div class="loc-heading-actions">{% if archived_count %}<a class="btn btn-sm btn-link" href="{{url_for('inventory.locations',show='archived')}}">Archived ({{archived_count}})</a>{% endif %}{% if owner %}<button class="btn btn-primary" type="button" data-edit-loc="">+ Add location</button>{% endif %}</div></div>
 
 <form class="loc-toolbar" id="loc-form" method="get">
   <input class="form-control loc-search" type="search" name="q" value="{{term}}" placeholder="Search product, barcode, SKU, or location…" aria-label="Search product, barcode, SKU, or location" autocomplete="off">
   <div class="loc-picks">
     <div class="loc-chips" role="group" aria-label="Choose locations">
     {% for g in loc_groups %}{% set l=g.location %}
-      <label class="loc-chip"><input type="checkbox" name="loc" value="{{l.id}}" {{'checked' if l.id in picked}}>
-        <span class="loc-chip-text"><strong>{{place(l)}}</strong><small>{% if l.capacity_slots %}{{g.used_slots}}/{{l.capacity_slots}} slots{% else %}{{g['items']|selectattr('qty')|list|length}} {{'product' if g['items']|selectattr('qty')|list|length==1 else 'products'}}{% endif %}</small></span></label>
+      <label class="loc-chip{{' is-unavailable' if l.status=='unavailable'}}"><input type="checkbox" name="loc" value="{{l.id}}" {{'checked' if l.id in picked}}>
+        <span class="loc-chip-text"><strong>{{place(g)}}</strong><small>{% if l.status=='unavailable' %}Unavailable · {% endif %}{% if l.capacity_slots %}{{g.used_slots}}/{{l.capacity_slots}} slots{% else %}{{g['items']|selectattr('qty')|list|length}} {{'product' if g['items']|selectattr('qty')|list|length==1 else 'products'}}{% endif %}</small></span></label>
     {% endfor %}
     </div>
     <div class="loc-pick-actions"><button class="btn btn-sm btn-outline-secondary" type="button" data-loc-all>All locations</button><button class="btn btn-sm btn-outline-secondary" type="button" data-loc-clear>Clear selection</button><button class="btn btn-sm btn-primary" data-no-js>Show</button><span class="small muted" id="loc-count" aria-live="polite"></span></div>
@@ -21,15 +22,27 @@
 
 <div id="loc-results">
 {% for g in loc_groups %}{% set l=g.location %}
-  <section class="loc-group" data-loc-group="{{l.id}}" {{'hidden' if l.id not in picked}} aria-labelledby="loc-h-{{l.id}}">
+  <section class="loc-group{{' is-unavailable' if l.status=='unavailable'}}" id="loc-{{l.id}}" data-loc-group="{{l.id}}" {{'hidden' if l.id not in picked}} aria-labelledby="loc-h-{{l.id}}">
     <header class="loc-group-head">
-      <div><h2 id="loc-h-{{l.id}}">{{l.name}}{% if l.code not in l.name %} <span class="muted">· {{l.code}}</span>{% endif %}</h2><small class="muted">{{l.kind|title}}{% if l.area %} · {{l.area}}{% endif %}</small></div>
+      {% if l.image_key %}<img class="loc-photo" src="{{url_for('inventory.location_photo',ident=l.id)}}" alt="Photo of {{l.name}}" loading="lazy">{% endif %}
+      <div class="loc-title"><h2 id="loc-h-{{l.id}}">{{l.name}}{% if l.code not in l.name %} <span class="muted">· {{l.code}}</span>{% endif %}</h2>
+        <small class="muted">{{g.type}}{% if g.parent %} · inside {{g.parent.code}}{% endif %}{% if l.area %} · {{l.area}}{% endif %}</small>
+        {% if l.status=='unavailable' %}<span class="badge warning">Unavailable · no sales from here</span>{% endif %}
+        {% if l.description or l.directions %}<p class="loc-notes">{% if l.description %}{{l.description}}{% endif %}{% if l.directions %}<span><strong>How to find it:</strong> {{l.directions}}</span>{% endif %}</p>{% endif %}
+      </div>
       <div class="loc-space">
         {% if l.capacity_slots %}<meter min="0" max="{{l.capacity_slots}}" low="{{(l.capacity_slots*0.7)|round(0,'floor')|int}}" high="{{(l.capacity_slots*0.9)|round(0,'floor')|int}}" optimum="0" value="{{g.used_slots}}" aria-label="Product slots used at {{l.code}}"></meter>
         <span>{{g.used_slots}} of {{l.capacity_slots}} product slots used · {% if g.free_slots>0 %}room for {{g.free_slots}} more{% elif g.free_slots==0 %}<strong>full</strong>{% else %}<strong>{{ 0 - g.free_slots }} over</strong>{% endif %}</span>
         {% else %}<span class="muted">Capacity not set</span>{% endif %}
-        {% if owner %}<button class="btn btn-sm btn-link" type="button" data-capacity data-location="{{l.id}}" data-slots="{{l.capacity_slots or ''}}">{{'Change' if l.capacity_slots else 'Set capacity'}}</button>{% endif %}
       </div>
+      <details class="loc-menu"><summary aria-label="More for {{l.code}}">⋯</summary><div class="loc-menu-list">
+        {% if owner %}<button type="button" data-edit-loc="{{l.id}}">Edit details</button>
+        <button type="button" data-capacity data-location="{{l.id}}" data-slots="{{l.capacity_slots or ''}}">Configure capacity</button>
+        <button type="button" data-plan data-location="{{l.id}}">Assign a product</button>{% endif %}
+        <a href="{{url_for('inventory.location_label',ident=l.id)}}">Print QR label</a>
+        <a href="{{url_for('inventory.location_history',ident=l.id)}}">View history</a>
+        {% if owner %}<form method="post" action="{{url_for('inventory.locations_change',ident=l.id,change='archive')}}" data-keep-selection data-confirm="Archive {{l.code}}? Its history is kept and you can restore it later."><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="danger">Archive</button></form>{% endif %}
+      </div></details>
     </header>
     {% set shown=namespace(n=0) %}
     <div class="stock-cards">
@@ -43,21 +56,30 @@
           <small class="muted">{{p.sku}} · {{l.code}}</small>
           <p class="stock-card-qty"><strong>{{item.qty}}</strong> {{p.unit|plural_unit(item.qty)}} {{'here' if item.qty==0 else 'remaining'}}</p>
           {% if item.status %}<span class="badge {{'danger-soft' if item.status[0]=='out' else 'warning'}}">{{item.status[1]}}</span>{% endif %}
+          {% if l.status=='unavailable' and item.qty %}<span class="badge soft">Not for sale from here</span>{% endif %}
+          {% if item.unsuitable %}<span class="badge danger-soft" title="{{item.unsuitable}}">{{item.unsuitable}}</span>{% endif %}
+          {% if item.minimum is not none or item.target %}<small class="stock-card-levels">{% if item.minimum is not none %}Min {{item.minimum}}{% endif %}{% if item.minimum is not none and item.target %} · {% endif %}{% if item.target %}Target {{item.target}}{% endif %}{% if item.slots>1 %} · uses {{item.slots}} slots{% endif %}</small>{% endif %}
           <div class="stock-card-space">
           {% if item.capacity %}<meter min="0" max="{{item.capacity}}" value="{{[item.qty,item.capacity]|min}}" low="{{(item.capacity*0.7)|round(0,'floor')|int}}" high="{{(item.capacity*0.95)|round(0,'floor')|int}}" optimum="0" aria-label="Space used"></meter>
             <small>{{item.qty}} of {{item.capacity}} {{p.unit}} spaces occupied · {% if item.free>0 %}Room for {{item.free}} more{% elif item.free==0 %}<strong>Full</strong>{% else %}<strong>{{ 0 - item.free }} over</strong>{% endif %}</small>
-          {% else %}<small class="muted">Capacity not set</small>{% if owner %} <button class="btn btn-sm btn-link p-0" type="button" data-capacity data-location="{{l.id}}" data-slots="{{l.capacity_slots or ''}}" data-product="{{p.id}}" data-space="">Set capacity</button>{% endif %}{% endif %}
-          {% if item.capacity and owner %} <button class="btn btn-sm btn-link p-0" type="button" data-capacity data-location="{{l.id}}" data-slots="{{l.capacity_slots or ''}}" data-product="{{p.id}}" data-space="{{item.capacity}}">Change</button>{% endif %}
+          {% elif l.capacity_slots %}<small class="muted">Space for this product not set{% if g.free_slots is not none and g.free_slots>0 %} · the place has {{g.free_slots}} free product slot{{'s' if g.free_slots!=1}}{% endif %}</small>
+          {% else %}<small class="muted">Capacity not set</small>{% endif %}
           </div>
           <div class="stock-card-actions">
             <a class="btn btn-sm btn-primary" href="{{url_for('inventory.action',kind='receipt',product_id=p.id)}}" data-stock="add" data-product="{{p.id}}" data-location="{{l.id}}">Add stock</a>
             <a class="btn btn-sm btn-outline-secondary" href="{{url_for('inventory.action',kind='transfer',product_id=p.id)}}" data-stock="move" data-product="{{p.id}}" data-location="{{l.id}}">Move stock</a>
+            <details class="loc-menu card-menu"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions for {{p.name}} at {{l.code}}" title="Refill, count, levels">⋯</summary><div class="loc-menu-list">
+              {% if item.refill %}<button type="button" data-stock="refill" data-product="{{p.id}}" data-location="{{l.id}}" data-amount="{{item.refill}}">Refill to target ({{item.refill}})</button>{% endif %}
+              <button type="button" data-stock="count" data-product="{{p.id}}" data-location="{{l.id}}">Count stock</button>
+              {% if item.qty %}<a href="{{url_for('inventory.action',kind='waste',product_id=p.id)}}">Record waste or damage</a>{% endif %}
+              {% if owner %}<button type="button" data-plan data-location="{{l.id}}" data-product="{{p.id}}">Levels &amp; space</button>{% endif %}
+            </div></details>
           </div>
         </div>
       </article>
     {% endfor %}
     </div>
-    <p class="loc-empty muted" {{'hidden' if shown.n}}>{% if g['items'] %}No products here match your search.{% else %}Nothing stored here yet. Use <strong>Add stock</strong> on a product, or <a href="{{url_for('imports.index')}}">receive a delivery</a>.{% endif %}</p>
+    <p class="loc-empty muted" {{'hidden' if shown.n}}>{% if g['items'] %}No products here match your search.{% else %}Nothing stored here yet. Use <strong>Add stock</strong> on a product{% if owner %}, or <strong>⋯ → Assign a product</strong>{% endif %}.{% endif %}</p>
   </section>
 {% endfor %}
   <div class="panel empty-state" id="loc-nothing" {{'hidden' if picked}}><div class="feature-symbol">⌖</div><h2>Pick a location</h2><p class="muted mb-0">Tick one or more places above to see their products.</p></div>
@@ -67,17 +89,20 @@
 <dialog class="loc-dialog" id="stock-dialog" aria-labelledby="stock-dialog-title">
   <form method="post" action="{{url_for('inventory.locations_stock')}}" data-keep-selection>
     <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}">
-    <input type="hidden" name="action"><input type="hidden" name="product_id">
+    <input type="hidden" name="action"><input type="hidden" name="product_id"><input type="hidden" name="expected_from"><input type="hidden" name="expected_to">
     <h2 id="stock-dialog-title"></h2>
     <p class="small muted" data-mode-help></p>
     <div class="loc-dialog-grid">
-      <label data-move-only>From<select class="form-select" name="location_id" data-role="from">{% for g in loc_groups %}<option value="{{g.location.id}}">{{place(g.location)}}</option>{% endfor %}</select></label>
-      <label>To<select class="form-select" name="destination_id" data-role="to">{% for g in loc_groups %}<option value="{{g.location.id}}">{{place(g.location)}}</option>{% endfor %}</select></label>
-      <label>Quantity <span data-unit class="muted"></span><input class="form-control" type="number" name="quantity" min="1" step="1" value="1" required inputmode="numeric"></label>
-      <label data-add-only>Supplier invoice or delivery number<input class="form-control" name="reason" maxlength="250" placeholder="e.g. INV-1042"></label>
+      <label data-show="move refill count"><span data-from-label>From</span><select class="form-select" name="location_id" data-role="from">{% for g in loc_groups %}<option value="{{g.location.id}}">{{place(g)}}</option>{% endfor %}</select></label>
+      <label data-show="add move refill">To<select class="form-select" name="destination_id" data-role="to">{% for g in loc_groups %}<option value="{{g.location.id}}">{{place(g)}}</option>{% endfor %}</select></label>
+      <label data-show="add move refill">Quantity <span data-unit class="muted"></span><input class="form-control" type="number" name="quantity" min="1" step="1" value="1" required inputmode="numeric"></label>
+      <label data-show="count">How many are there? <span data-unit class="muted"></span><input class="form-control" type="number" name="counted" min="0" step="1" inputmode="numeric"></label>
+      <label data-show="add">Supplier invoice or delivery number<input class="form-control" name="reason" maxlength="200" placeholder="e.g. INV-1042"></label>
+      <label data-show="count">Reason <span class="muted" data-reason-hint>(needed if the count differs)</span><input class="form-control" name="reason" maxlength="250" placeholder="e.g. Found behind other boxes"></label>
     </div>
     <div class="loc-preview" aria-live="polite" data-preview></div>
-    <label class="check small" data-over hidden><input type="checkbox" name="allow_over" value="yes"> Save anyway (goes over the space set for this place)</label>
+    {% if owner %}<div data-over hidden><label class="check small"><input type="checkbox" name="allow_over" value="yes"> Go over capacity</label><label class="small" data-over-reason hidden>Why? (kept in history)<input class="form-control" name="override_reason" maxlength="200" placeholder="e.g. Extra delivery, moving to backroom tomorrow"></label></div>
+    {% else %}<p class="small loc-warn" data-over hidden>Only the owner can approve going over the space set for this place.</p>{% endif %}
     <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" data-submit>Save</button></div>
   </form>
 </dialog>
@@ -85,11 +110,45 @@
 {% if owner %}<dialog class="loc-dialog" id="capacity-dialog" aria-labelledby="capacity-dialog-title">
   <form method="post" action="{{url_for('inventory.locations_capacity')}}" data-keep-selection>
     <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="location_id">
-    <h2 id="capacity-dialog-title">Set capacity</h2>
-    <p class="small muted">Only enter what you have measured. Leave a box empty for “not set”.</p>
-    <label>Product slots at <span data-place></span><input class="form-control" type="number" name="slots" min="1" step="1" placeholder="e.g. 12 facings or bins" inputmode="numeric"><small class="muted">How many different products fit here.</small></label>
-    <div data-product-only><input type="hidden" name="product_id"><label>Space for <span data-product-name></span> here, in <span data-unit></span><input class="form-control" type="number" name="space" min="1" step="1" placeholder="e.g. 12" inputmode="numeric"><small class="muted">How many of this product fit in its spot.</small></label></div>
+    <h2 id="capacity-dialog-title">Configure capacity</h2>
+    <p class="small muted">Only enter what you have measured. Leave the box empty for “not set”.</p>
+    <label>Product slots at <span data-place></span><input class="form-control" type="number" name="slots" min="1" step="1" placeholder="e.g. 12 facings or bins" inputmode="numeric"><small class="muted">How many different products fit here. Space for each product is under its <strong>More → Levels &amp; space</strong>.</small></label>
     <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary">Save capacity</button></div>
+  </form>
+</dialog>
+
+<dialog class="loc-dialog" id="plan-dialog" aria-labelledby="plan-dialog-title">
+  <form method="post" action="{{url_for('inventory.locations_plan')}}" data-keep-selection>
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="location_id">
+    <h2 id="plan-dialog-title">Levels &amp; space</h2>
+    <p class="small muted">At <strong data-place></strong>. Every box is optional; empty means “not set”.</p>
+    <label data-pick-product>Product<select class="form-select" name="product_id">{% for p in all_products %}<option value="{{p.id}}">{{p.name}} · {{p.sku}}</option>{% endfor %}</select></label>
+    <div class="loc-dialog-grid">
+      <label>Minimum <span class="muted" data-unit></span><input class="form-control" type="number" name="minimum" min="0" step="1" inputmode="numeric"><small class="muted">Flag it when stock here drops below this.</small></label>
+      <label>Target <span class="muted" data-unit></span><input class="form-control" type="number" name="target" min="1" step="1" inputmode="numeric"><small class="muted">Refill brings it back up to this.</small></label>
+      <label>Space here <span class="muted" data-unit></span><input class="form-control" type="number" name="space" min="1" step="1" inputmode="numeric"><small class="muted">How many fit in its spot.</small></label>
+      <label>Product slots it takes<input class="form-control" type="number" name="slots" min="1" max="50" step="1" value="1" inputmode="numeric"><small class="muted">Usually 1; wide items may need 2.</small></label>
+    </div>
+    <div class="loc-dialog-actions"><button class="btn btn-link text-danger me-auto" name="remove" value="yes" data-remove formnovalidate>Unassign from here</button><button class="btn btn-outline-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
+  </form>
+</dialog>
+
+<dialog class="loc-dialog" id="loc-edit-dialog" aria-labelledby="loc-edit-title">
+  <form method="post" action="{{url_for('inventory.locations_save')}}" enctype="multipart/form-data" data-keep-selection>
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="location_id">
+    <h2 id="loc-edit-title">Add location</h2>
+    <div class="loc-dialog-grid">
+      <label>Name<input class="form-control" name="name" maxlength="100" required placeholder="e.g. Dairy fridge"></label>
+      <label>Code<input class="form-control" name="code" maxlength="40" required placeholder="e.g. F-01" autocapitalize="characters"></label>
+      <label>Type<select class="form-select" name="place_type">{% for key,(label,_) in place_types.items() %}<option value="{{key}}">{{label}}</option>{% endfor %}</select></label>
+      <label>Status<select class="form-select" name="status">{% for key,label in statuses.items() %}<option value="{{key}}">{{label}}{{' (no sales from here)' if key=='unavailable'}}</option>{% endfor %}</select></label>
+      <label class="span-2">Inside <span class="muted">(optional)</span><select class="form-select" name="parent_id"><option value="">Not inside another place</option>{% for g in loc_groups %}<option value="{{g.location.id}}">{{place(g)}} · {{g.location.name}}</option>{% endfor %}</select></label>
+      <label class="span-2">Description <span class="muted">(optional)</span><input class="form-control" name="description" maxlength="500" placeholder="e.g. Glass-door fridge for milk and yogurt"></label>
+      <label class="span-2">How to find it <span class="muted">(optional)</span><input class="form-control" name="directions" maxlength="500" placeholder="e.g. Back wall, left of the coffee machine"></label>
+      <label class="span-2">Photo <span class="muted">(optional, helps new staff)</span><input class="form-control" type="file" name="photo" accept="image/jpeg,image/png,image/webp"></label>
+      <label class="check small span-2" data-remove-photo hidden><input type="checkbox" name="remove_photo" value="yes"> Remove the current photo</label>
+    </div>
+    <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" data-submit>Save location</button></div>
   </form>
 </dialog>{% endif %}
 <script type="application/json" id="loc-data">{{data|tojson}}</script>
