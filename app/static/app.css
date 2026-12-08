@@ -304,3 +304,6 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 .refill-filters .form-control,.refill-filters .form-select{height:42px}
 .refill-dialog{width:min(560px,calc(100vw - 32px))}.rules-drawer{width:min(560px,100vw)}
 .refill-filters .refill-search{flex:1 1 260px;max-width:420px}.refill-filters label .form-control,.refill-filters label .form-select{margin:0}
+.refill-actions>.btn,.refill-actions .loc-menu>summary.btn{height:38px;display:inline-flex;align-items:center;justify-content:center;margin:0}
+.refill-actions .loc-menu{display:flex}.refill-actions .loc-menu>summary.btn{width:42px;padding:0;font-size:16px;line-height:1}
+.refill-actions .loc-menu{margin:0}
