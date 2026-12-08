@@ -45,9 +45,10 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `extensions.py` | The shared `db`, `login`, `csrf` and `migrate` objects | |
 | `models.py` | All database tables (Store, User, Supplier, Product, Location, StockBalance, StockMovement, Sale, PurchaseOrder, CountSession …) | |
 | `routes.py` | Login, dashboard, products, scan, sales/receipts/transfers, refills, counts, reorder, orders, CSV exports, owner settings | `/login`, `/`, `/products`, `/scan`, `/inventory/<kind>`, `/refills`, `/reorder`, `/orders`, `/exports/*.csv`, `/manage/*` |
-| `documents.py` | Receive & import bills, receipts, PDFs and emails | `/imports` |
+| `documents.py` | Receive deliveries: bills, receipts, PDFs and emails | `/imports` |
 | `reviews.py` | Stock reviews (stocktakes) | `/stocktakes` |
 | `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
+| `sales_import.py` | Sales history (totals, by product, each sale) and till-report import: upload, preview, record | `/sales`, `/sales/import` |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
 | `seed_images/` | Product photos used by the demo seed (`<SKU>.jpg`) | |
 | `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |

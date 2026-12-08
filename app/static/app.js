@@ -165,3 +165,10 @@ document.querySelectorAll('form[data-autosubmit]').forEach(form=>{
  form.querySelectorAll('[data-autosubmit-fallback]').forEach(b=>b.hidden=true);
  form.addEventListener('change',()=>form.requestSubmit());
 });
+
+// Phone sidebar: a Menu button opens and closes the grouped navigation.
+document.documentElement.classList.add('js');
+document.querySelectorAll('.menu-toggle').forEach(button=>{
+ const sidebar=button.closest('.sidebar');
+ button.addEventListener('click',()=>{const open=sidebar.classList.toggle('menu-open');button.setAttribute('aria-expanded',String(open));});
+});

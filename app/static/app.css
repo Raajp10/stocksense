@@ -169,3 +169,19 @@ input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-
 .history-panel>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;font-size:16px;color:var(--ink)}.history-panel>summary::-webkit-details-marker{display:none}.history-toggle::after{content:"Show ▾";font-size:13px;color:var(--green)}.history-panel[open] .history-toggle::after{content:"Hide ▴"}
 .label-options{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:18px 0}.qr-label .label-price{font-size:30px;font-weight:650;color:var(--ink);margin:4px 0}.qr-label .label-code{font-size:13px;letter-spacing:1px;margin:0}
 .label-sheet{display:flex;flex-wrap:wrap;gap:16px}.label-options .form-select-sm{display:inline-block;width:auto;min-height:32px;margin-left:6px}.label-options label.check{margin:0}
+/* Grouped sidebar: Overview, Inventory, Purchasing, Sales, Ask; Settings at the bottom. */
+.sidebar-menu{display:flex;flex-direction:column;flex:1;min-height:0;overflow-y:auto}.side-settings{margin-top:auto}
+.nav-group{margin:0 0 3px}.nav-group>summary{list-style:none;display:flex;gap:12px;align-items:center;padding:11px 15px;border-radius:7px;font-size:14px;font-weight:600;color:#3f4d43;cursor:pointer}
+.nav-group>summary::-webkit-details-marker{display:none}.nav-group>summary span{font-size:18px;width:18px;line-height:1;font-weight:400}
+.nav-group>summary::after{content:"▸";margin-left:auto;font-size:12px;color:#9aa293;transition:transform .15s}.nav-group[open]>summary::after{transform:rotate(90deg)}
+.nav-group>summary .nav-badge{margin-left:auto}.nav-group>summary .nav-badge+*{margin-left:0}
+.nav-group>summary:hover{background:#f4f6ef}.nav-group-items{padding-left:14px;border-left:1px solid var(--line);margin:2px 0 6px 24px}
+.nav-group-items a{padding:8px 12px!important}.menu-toggle{display:none}
+@media(max-width:700px){
+ .sidebar nav.side-nav{display:block;overflow:visible;padding-bottom:0}.side-settings{display:block!important;margin-top:4px}
+ .menu-toggle{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600;color:var(--ink);margin-bottom:8px}
+ .js .sidebar:not(.menu-open) .sidebar-menu{display:none}.sidebar-menu{overflow:visible}
+ .nav-group-items{margin-left:18px}
+}
+.quick-ranges{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;align-self:center}
+@media(max-width:700px){.sidebar nav.side-nav a,.nav-group>summary{font-size:14px;padding:10px 12px}.nav-group-items a{padding:8px 10px!important}}

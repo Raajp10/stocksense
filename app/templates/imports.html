@@ -1,7 +1,7 @@
-{# imports.html: Receive & import: upload bills/receipts/emails and import history. -#}
+{# imports.html: Receive deliveries: upload bills/receipts/emails and import history. -#}
 {% extends 'base.html' %}
 {% block content %}
-<div class="page-heading"><div><span class="eyebrow">Less typing. More time for the shop.</span><h1>Receive & import</h1><p class="muted">Upload a bill, check the items, and add them to stock. No company setup needed.</p></div><a class="btn btn-outline-secondary" href="{{url_for('orders.order_list')}}">Receive an existing order →</a></div>
+<div class="page-heading"><div><span class="eyebrow">Less typing. More time for the shop.</span><h1>Receive deliveries</h1><p class="muted">Upload a bill, check the items, and add them to stock. No company setup needed.</p></div><a class="btn btn-outline-secondary" href="{{url_for('orders.order_list')}}">Receive an existing order →</a></div>
 <div class="workflow-steps"><span class="current">1 · Upload or paste</span><span>2 · Check items</span><span>3 · Add to stock</span></div>
 <div class="detail-grid">
 <section class="panel"><span class="feature-symbol">▤</span><h2>Upload or scan a bill</h2><p class="muted">Take a photo or choose a file. We fill in the bill details and match your products automatically.</p>

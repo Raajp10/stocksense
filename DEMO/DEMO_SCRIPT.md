@@ -21,7 +21,7 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 | 2 | "Every product has a photo, SKU and QR label." | **Products → Oat milk** | Shelf A-02 **3**, Backroom B-04 **5**, total **8** |
 | 3 | "The reorder suggestion is a formula the owner can trust." | **Reorder assistant** → Oat milk row → *How it's calculated* | 84 sold in 14 days = **6/day** × (3 lead + 2 safety) = **30** − **8** on hand = **order 22** |
 | 4 | "Staff record a sale by scanning." | **Scan & record** → *Sell* → scan the QR label or type **OAT-001** → qty **2**, from **A-02** → *Review* → *Confirm* | Before/after screen, then total **6** |
-| 5 | "Deliveries come with a bill. Just take a photo." | **Receive & import** → upload `1_printed_invoice_photo.jpg` → *Read document* | 3 items: Oat Milk 1L **12 × 3.50**, Rice 1kg 8 × 4.25, Black Beans 400g 10 × 1.40. Oat milk is matched to the existing product |
+| 5 | "Deliveries come with a bill. Just take a photo." | **Purchasing → Receive deliveries** → upload `1_printed_invoice_photo.jpg` → *Read document* | 3 items: Oat Milk 1L **12 × 3.50**, Rice 1kg 8 × 4.25, Black Beans 400g 10 × 1.40. Oat milk is matched to the existing product |
 | | | Tick *I checked these items* → **Add 3 items to stock** | "Items added". Oat milk now **18** |
 | 6 | "It reads thermal receipts…" | Upload `2_thermal_receipt.jpg` → Add | HEAVY CREAM 1L 10 × 4.60, GREEN TEA BAGS 2 × 6.30 |
 | 7 | "…and even handwriting." | Upload `3_handwritten_cash_memo.jpg` → Add | Green Tea Bags 6, Orange Juice 2L 6, Oat Milk 5. Oat milk → **23** |
@@ -39,7 +39,7 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 
 | # | Say | Click | You should see |
 |---|---|---|---|
-| T | "Nobody types sales. The till already knows." | **Import till sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | After step 8a: 7 products matched, **42 units / $205.84** (*Blueberry muffins* was added by the Excel import). If you skipped 8a: 6 matched, **37 units / $188.34**, and *Blueberry muffin* is flagged as not in the product list and skipped |
+| T | "Nobody types sales. The till already knows." | **Sales → Import sales** → choose `DEMO/excel/square_item_sales.csv` (a Square *Item sales* export) → *Preview sales* | After step 8a: 7 products matched, **42 units / $205.84** (*Blueberry muffins* was added by the Excel import). If you skipped 8a: 6 matched, **37 units / $188.34**, and *Blueberry muffin* is flagged as not in the product list and skipped |
 | | | **Record 37 units sold** | Back on Overview: stock is down and profit is up. Upload the same file again → *This exact report was already recorded* |
 | W | "Waste is the other half of the problem." | **Scan & record → Waste** → type **SKU-013** (Croissants) → qty **2**, from **B-04**, reason **Expired** → *Review waste* → *Confirm waste* | The confirm page shows the write-off value at cost. Then **Overview → Thrown away** includes the croissants. Waste never counts as a sale, so it doesn't inflate reorder suggestions |
 | P | "Ready to send to the supplier." | **Purchase orders → Order #0001** (Midwest Dairy; the list shows newest first, so it is below #0002) | **Download PDF** gives a printable purchase order. **Email supplier** opens your mail app with the order already written to `orders@midwest.test` |

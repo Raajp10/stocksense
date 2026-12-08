@@ -1,4 +1,4 @@
-"""Receive & import pages: upload bills/receipts/emails, check items, add stock, or reverse a wrong receipt."""
+"""Receive deliveries pages: upload bills/receipts/emails, check items, add stock, or reverse a wrong receipt."""
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4

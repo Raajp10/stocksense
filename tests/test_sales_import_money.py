@@ -122,3 +122,29 @@ def test_money_insights_on_the_demo_seed(tmp_path, monkeypatch):
 
 def test_money_filter_handles_negative_values(app):
     assert app.jinja_env.filters['money'](-195) == '−$1.95'
+
+
+def test_sales_history_lists_sales_and_links_import(app, signed_in):
+    preview_page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(SQUARE), 'square.csv')}, content_type='multipart/form-data')
+    token = preview_page.data.split(b'name="token" value="')[1].split(b'"')[0].decode()
+    signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': locs()[1]})
+    page = signed_in.get('/sales').get_data(as_text=True)
+    assert 'Sales history' in page and 'Import sales from till' in page and 'Download CSV' in page
+    assert 'Oat milk' in page and 'Each sale' in page
+    assert 'href="/sales" aria-current="page"' in page  # sidebar marks Sales history as current
+    assert signed_in.get('/sales?start=2026-13-01').status_code == 200  # bad date -> message, default range
+    assert 'No sales in these dates' in signed_in.get('/sales?start=2001-01-01&end=2001-01-02').get_data(as_text=True)
+
+
+def test_grouped_sidebar_for_owner_and_staff(app, client, signed_in):
+    page = signed_in.get('/').get_data(as_text=True)
+    for group in ('Inventory', 'Purchasing', 'Sales', 'Settings'):
+        assert f'</span>{group}' in page
+    assert 'Ask StockSense' in page and 'Team access' in page and 'Store locations' in page
+    signed_in.post('/logout')
+    client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
+    page = client.get('/').get_data(as_text=True)
+    assert '</span>Inventory' in page and '</span>Purchasing' in page
+    for hidden in ('</span>Sales<', 'Settings', 'Team access', 'Ask StockSense', 'Suppliers'):
+        assert hidden not in page
+    assert client.get('/sales').status_code == 403

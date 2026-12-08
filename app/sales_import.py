@@ -74,3 +74,38 @@ def confirm():
     except DomainError as exc:
         fail(exc)
         return redirect(url_for('sales_import.upload'))
+
+
+@sales_import.get('/sales')
+@owner_required
+def history():
+    """Owner: sales history for chosen dates (default last 7 days) - totals, per product, and each sale."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from .models import Product, Sale, Store, User
+    from .services.reorder import utc_bounds
+    store = db.session.get(Store, current_user.store_id)
+    today = datetime.now(ZoneInfo(store.timezone)).date()
+    try:
+        start = datetime.strptime(request.args['start'], '%Y-%m-%d').date() if request.args.get('start') else today - timedelta(days=6)
+        end = datetime.strptime(request.args['end'], '%Y-%m-%d').date() if request.args.get('end') else today
+        if end < start or (end - start).days > 366:
+            raise DomainError('Choose a start date before the end date, at most a year apart.')
+    except (ValueError, DomainError) as exc:
+        flash(str(exc) if isinstance(exc, DomainError) else 'Enter valid dates.', 'danger')
+        start, end = today - timedelta(days=6), today
+    lo, hi = utc_bounds(start, end + timedelta(days=1), store.timezone)
+    sales = db.session.execute(select(Sale, Product, Location.code, User.name)
+        .join(Product, (Product.id == Sale.product_id) & (Product.store_id == Sale.store_id))
+        .join(Location, (Location.id == Sale.location_id) & (Location.store_id == Sale.store_id))
+        .join(User, (User.id == Sale.actor_id) & (User.store_id == Sale.store_id))
+        .where(Sale.store_id == store.id, Sale.effective_at >= lo, Sale.effective_at < hi)
+        .order_by(Sale.effective_at.desc(), Sale.id.desc())).all()
+    by_product = {}
+    for sale, product, _, _ in sales:
+        row = by_product.setdefault(product.id, {'product': product, 'units': 0, 'revenue': 0})
+        row['units'] += sale.quantity; row['revenue'] += sale.quantity * sale.price_cents
+    products = sorted(by_product.values(), key=lambda r: (-r['revenue'], r['product'].name))
+    return render_template('sales_history.html', start=start, end=end, today=today, timezone=store.timezone, timedelta=timedelta,
+        sales=sales[:300], total_sales=len(sales), products=products,
+        units=sum(r['units'] for r in products), revenue=sum(r['revenue'] for r in products))

@@ -327,7 +327,8 @@ def test_actual_invoice_ml_upload_review_and_receive(page,live_url):
 @pytest.mark.parametrize('staff',[False,True])
 def test_quick_bill_scan_check_add_for_owner_and_worker(page,live_url,staff):
     login(page,live_url,staff=staff)
-    page.get_by_role('link',name='Receive & import',exact=False).click()
+    page.locator('.nav-group summary',has_text='Purchasing').click()  # grouped sidebar: open Purchasing
+    page.get_by_role('link',name='Receive deliveries',exact=False).click()
     fixture=Path(__file__).parents[1]/'fixtures'/'invoice_test_1042.jpg'
     page.get_by_label('Receipt / document',exact=True).set_input_files(str(fixture))
     page.get_by_role('button',name='Read document').click()
@@ -522,7 +523,8 @@ def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
 def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
     (tmp_path/'square.csv').write_text('Item Name,Items Sold,Gross Sales\nOat milk,2,$11.00\nBlueberry muffin,1,$3.50\n')
     login(page,live_url)
-    page.get_by_role('link',name='Import till sales').click()
+    page.locator('.nav-group summary',has_text='Sales').click()  # grouped sidebar: open Sales
+    page.get_by_role('link',name='Import sales').click()
     page.get_by_label('CSV or Excel file').set_input_files(str(tmp_path/'square.csv'))
     page.get_by_role('button',name='Preview sales').click()
     expect(page.get_by_text('Blueberry muffin')).to_be_visible()

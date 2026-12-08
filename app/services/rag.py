@@ -25,11 +25,11 @@ EXPAND={'inventory':{'stock','product'},'restock':{'reorder','supplier'},'buy':{
         'cheapest':{'cost','price'},'bill':{'invoice','receipt'},'counting':{'count','stock'},
         'unsold':{'sales','sold'},'vendor':{'supplier','contact'},'call':{'phone','contact'},'shipping':{'supplier','lead'},'supplie':{'supplier'}}
 GUIDES=[('Receiving a bill','/imports',[
- 'To receive a delivery, upload a bill in Receive & import, check item names, quantities and unit costs, confirm its location and add the items.',
+ 'To receive a delivery, upload a bill in Purchasing > Receive deliveries, check item names, quantities and unit costs, confirm its location and add the items.',
  'Uploading or re-reading a bill does not change stock until the delivery is confirmed.',
  'Goods that have not arrived belong in a purchase-order draft, not a received delivery.',
  'Purchase orders can be downloaded as PDF or opened as a supplier email draft. The email draft opens your mail application; StockSense does not send it automatically.',
- 'Import till-sales CSV or Excel files through Import till sales, map products, review quantities and confirm once. Confirmed imports record sales and deduct available stock, including historical-dated rows; do not import sales already recorded.',
+ 'Import till-sales CSV or Excel files through Sales > Import sales, map products, review quantities and confirm once. Confirmed imports record sales and deduct available stock, including historical-dated rows; do not import sales already recorded.',
  'To sell a new item, an owner must first set a positive selling price; receiving stock does not require setting that price.']),
  ('Stock review and shelf refill','/counts',[
  'Owners can request counts across products and locations; workers record physical counts and owners review differences before approval.',

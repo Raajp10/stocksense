@@ -16,29 +16,46 @@
 {% if current_user.is_authenticated %}
 <aside class="sidebar">
   <a class="brand" href="{{url_for('dashboard.index')}}"><span class="brand-mark">S</span> StockSense<span class="brand-caption">A little clarity, every day</span></a>
-  <span class="nav-label">Workspace</span>
-  <nav aria-label="Main navigation">
-    {% for endpoint,label,icon in [
-      ('dashboard.index','Overview','◈'),('catalog.products','Products','▦'),
-      ('inventory.scan','Scan & record','⌗'),('imports.index','Receive & import','▤'),
-      ('inventory.locations','Stock locations','⌖'),('inventory.refills','Refill shelves','⇄'),
-      ('orders.reorder','Reorder assistant','↗'),('orders.order_list','Purchase orders','▤'),
-      ('inventory.counts','Stock reviews','✓')] %}
-
-      {% set active=request.endpoint==endpoint or (endpoint=='inventory.counts' and request.endpoint and request.endpoint.startswith('reviews.')) or (endpoint=='imports.index' and request.endpoint and request.endpoint.startswith('imports.')) %}
-      <a class="{{'active' if active else ''}}" href="{{url_for(endpoint)}}"><span>{{icon}}</span>{{label}}{% if endpoint=='orders.reorder' and low_stock_count %}<em class="nav-badge" title="{{low_stock_count}} {{'product' if low_stock_count==1 else 'products'}} at or below reorder level">{{low_stock_count}}<span class="visually-hidden"> {{'product' if low_stock_count==1 else 'products'}} low on stock</span></em>{% endif %}</a>
+  {% set ep=request.endpoint or '' %}{% set owner=current_user.role=='owner' %}
+  {% macro link(endpoint,label,icon,active,kwargs={}) -%}
+    <a class="{{'active' if active else ''}}" href="{{url_for(endpoint,**kwargs)}}"{% if active %} aria-current="page"{% endif %}><span>{{icon}}</span>{{label}}{% if endpoint=='orders.reorder' and low_stock_count %}<em class="nav-badge" title="{{low_stock_count}} {{'product' if low_stock_count==1 else 'products'}} at or below reorder level">{{low_stock_count}}<span class="visually-hidden"> {{'product' if low_stock_count==1 else 'products'}} low on stock</span></em>{% endif %}</a>
+  {%- endmacro %}
+  {# Each group: (title, icon, [(endpoint, label, icon, active, url kwargs)]). Groups open by themselves when they hold the current page. #}
+  {% set groups=[
+    ('Inventory','▦',[
+      ('catalog.products','Products','▦',ep.startswith('catalog.product') or ep.startswith('catalog_import.') or ep in ('catalog.products','catalog.label','catalog.categories'),{}),
+      ('inventory.scan','Scan & record','⌗',ep in ('inventory.scan','inventory.action'),{}),
+      ('inventory.locations','Stock locations','⌖',ep=='inventory.locations',{}),
+      ('inventory.refills','Refill shelves','⇄',ep=='inventory.refills',{}),
+      ('inventory.counts','Stock reviews','✓',ep=='inventory.counts' or ep.startswith('reviews.'),{})]),
+    ('Purchasing','↗',[
+      ('orders.reorder','Reorder assistant','↗',ep=='orders.reorder',{}),
+      ('orders.order_list','Purchase orders','▤',ep in ('orders.order_list','orders.order_detail'),{}),
+      ('imports.index','Receive deliveries','⇩',ep.startswith('imports.'),{})]
+      + ([('catalog.manage','Suppliers','☰',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='suppliers',{'entity':'suppliers'})] if owner else [])),
+  ] + ([('Sales','$',[
+      ('sales_import.history','Sales history','≡',ep=='sales_import.history',{}),
+      ('sales_import.upload','Import sales','⇣',ep in ('sales_import.upload','sales_import.confirm'),{})])] if owner else []) %}
+  <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar-menu">☰ Menu</button>
+  <div class="sidebar-menu" id="sidebar-menu">
+  <nav class="side-nav" aria-label="Main navigation">
+    {{ link('dashboard.index','Overview','◈',ep=='dashboard.index') }}
+    {% for title,icon,items in groups %}{% set open=items|selectattr(3)|list %}
+    <details class="nav-group"{% if open %} open{% endif %}><summary><span>{{icon}}</span>{{title}}{% if title=='Purchasing' and low_stock_count and not open %}<em class="nav-badge" aria-hidden="true">{{low_stock_count}}</em>{% endif %}</summary>
+      <div class="nav-group-items">{% for endpoint,label,i,active,kw in items %}{{ link(endpoint,label,i,active,kw) }}{% endfor %}</div>
+    </details>
     {% endfor %}
-    {% if current_user.role=='owner' %}<a class="{{'active' if request.endpoint and request.endpoint.startswith('sales_import.') else ''}}" href="{{url_for('sales_import.upload')}}"><span>⇣</span>Import till sales</a>{% endif %}
-    {% if current_user.role=='owner' %}<a class="{{'active' if request.endpoint=='assistant.ask' else ''}}" href="{{url_for('assistant.ask')}}"><span>✦</span>Ask StockSense</a>{% endif %}
+    {% if owner %}{{ link('assistant.ask','Ask StockSense','✦',ep=='assistant.ask') }}{% endif %}
   </nav>
-  {% if current_user.role=='owner' %}
-  <span class="nav-label">Manage</span>
-  <nav aria-label="Management">
-    {% for entity,label in [('suppliers','Suppliers'),('locations','Locations'),('staff','Team access')] %}
-    <a href="{{url_for('catalog.manage',entity=entity)}}">{{label}}</a>
-    {% endfor %}
+  {% if owner %}{% set settings=[('catalog.manage','Store locations','⌖',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='locations',{'entity':'locations'}),
+      ('catalog.manage','Team access','☺',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='staff',{'entity':'staff'})] %}
+  <nav class="side-nav side-settings" aria-label="Settings">
+    <details class="nav-group"{% if settings|selectattr(3)|list %} open{% endif %}><summary><span>⚙</span>Settings</summary>
+      <div class="nav-group-items">{% for endpoint,label,i,active,kw in settings %}{{ link(endpoint,label,i,active,kw) }}{% endfor %}</div>
+    </details>
   </nav>
   {% endif %}
+  </div>
   <div class="sidebar-bottom">
     <span class="avatar">{{current_user.name[0]}}</span>
     <div><strong>{{current_user.name}}</strong><small>{{current_user.role|title}} · one store</small></div>
