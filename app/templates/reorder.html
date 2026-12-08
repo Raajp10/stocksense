@@ -1,2 +1,85 @@
-{# reorder.html: Reorder assistant table with the formula inputs and create-draft button. -#}
-{% extends 'base.html' %}{% block content %}<div class="page-heading"><div><span class="eyebrow">Look a little further ahead</span><h1>Your next order, explained.</h1><p class="muted">Recent sales, supplier lead time and a little breathing room.</p></div>{% if current_user.role=='owner' %}<a href="{{url_for('exports.export',kind='reorder')}}" class="btn btn-outline-secondary">Export CSV</a>{% endif %}</div><div class="formula-note"><strong>Suggested units</strong> = max(0, max(reorder level, ⌈daily sales × coverage days⌉) − stock − approved incoming)</div><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><section class="panel"><div class="table-responsive"><table class="table reorder-table"><thead><tr>{% if current_user.role=='owner' %}<th>Select</th>{% endif %}<th>Product / supplier</th><th>Stock</th><th>Sales / day</th><th>Coverage</th><th>Target</th><th>Incoming</th><th>Suggested</th></tr></thead><tbody>{% for r in recommendations %}<tr>{% if current_user.role=='owner' %}<td><input type="checkbox" name="product_ids" value="{{r.product.id}}" aria-label="Order {{r.product.name}}" {{'checked' if r.suggested>0 and not r.supplier.archived}} {{'disabled' if r.suggested==0 or r.supplier.archived}}></td>{% endif %}<td><a href="{{url_for('catalog.product_detail',ident=r.product.id)}}"><strong>{{r.product.name}}</strong></a><small>{{r.supplier.name}}</small>{% if r.low %}<span class="badge warning">Low stock</span>{% endif %}{% if r.risk %}<span class="badge warning">Forecast risk</span>{% endif %}<details><summary>How it’s calculated</summary><div class="calculation">{{r.history}} · {{r.start}} to {{r.end}}<br>{{r.sold}} units ÷ {{r.days}} completed days<br>Forecast {{r.forecast}} · threshold {{r.threshold}}<br>Target = max({{r.forecast}}, {{r.threshold}}) = {{r.target}}<br>Base order {{r.base}} − incoming {{r.incoming}} → {{r.suggested}}<br>Days remaining: {{'%.1f'|format(r.days_remaining) if r.days_remaining is not none else 'No estimate'}}</div></details></td><td>{{r.stock}}</td><td>{{'%.2f'|format(r.average)}}<small>{{r.days}} days</small></td><td>{{r.coverage}} days<small>{{r.supplier.lead_time_days}} lead + {{r.supplier.safety_days}} safety</small></td><td>{{r.target}}</td><td>{{r.incoming}}</td><td><strong class="suggestion">{{r.suggested}}</strong> {{r.product.unit}}{% if r.suggested==0 %}<small>No additional order suggested</small>{% endif %}</td></tr>{% else %}<tr><td colspan="8">Add products to see recommendations.</td></tr>{% endfor %}</tbody></table></div></section>{% if current_user.role=='owner' %}<div class="panel order-builder"><div><h2>Turn the list into a plan</h2><p class="muted small">One draft per supplier. Review quantities and approve before delivery.</p></div><label>Default receiving location<select class="form-select" name="destination_id" required>{% for l in locations %}<option value="{{l.id}}" {{'selected' if l.kind=='backroom'}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label><button class="btn btn-primary">Create supplier drafts</button></div>{% endif %}</form><p class="muted small">Uses the previous 14 completed business days, excluding today. New products use completed days since creation. Recorded sales may understate demand during stockouts. Shelf refill is a separate internal transfer.</p>{% endblock %}
+{# reorder.html: Reorder assistant - what to order, why it is needed, and the estimated cost. The formula is in "How suggestions work". -#}
+{% extends 'base.html' %}
+{% block head %}<script defer src="{{url_for('static',filename='reorder.js')}}"></script>{% endblock %}
+{% block content %}
+{% set owner=current_user.role=='owner' %}
+{% macro qty(n,p) %}{{n}} {{p.unit|plural_unit(n)}}{% endmacro %}
+{% macro days(n) %}{{'%.1f'|format(n)}} {{'day' if n==1 else 'days'}}{% endmacro %}
+<div class="loc-heading"><div><h1>Reorder assistant</h1><p class="muted mb-0">Review what to order, why it is needed, and the estimated cost.</p></div>
+  <div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('orders.order_list')}}">Purchase orders</a>
+  {% if owner %}<a class="btn btn-outline-secondary" href="{{url_for('exports.export',kind='reorder',view=view,q=term or None,supplier=supplier)}}">Export CSV</a>{% endif %}</div></div>
+
+<details class="reorder-help">
+  <summary>How suggestions work</summary>
+  <div class="reorder-help-body">
+    <p><strong>Proposal formula.</strong> Average daily demand × planning horizon − available stock.<br>
+      <span class="muted">Example: 84 sold in 14 days = 6 a day. Supplier takes 3 days + 2 safety days = a 5-day planning horizon. 6 × 5 = 30; 30 − 8 in stock = <strong>order 22</strong>.</span></p>
+    <ul>
+      <li><strong>Demand</strong> = recorded sales in the last 14 completed days (today is left out because it isn’t finished). New products use the days they have existed. Waste, moves between places and count corrections are not demand.</li>
+      <li><strong>Estimated stock cover</strong> = available stock ÷ average daily demand: roughly how long the stock lasts. <strong>Planning horizon</strong> = supplier lead time + safety days: how far ahead an order has to cover.</li>
+      <li><strong>Available stock</strong> only counts active places that aren’t marked unavailable. If a shelf is short but the backroom has stock, that’s a <a href="{{url_for('inventory.refills')}}">shelf refill</a>, not a purchase.</li>
+      <li><strong>Added to the proposal:</strong> the reorder level is used as a <em>minimum target</em> (target = the larger of the reorder level and demand × horizon), so slow sellers don’t run down to nothing. The same number is the <em>trigger</em> for “Low stock” alerts elsewhere; here it only sets the floor. Units already <em>incoming</em> on approved orders (not drafts) are subtracted.</li>
+      <li><strong>What to order</strong> is the suggestion rounded up to whole cases and the supplier minimum, only when something is needed. Costs use the saved unit cost, exclude tax and shipping, and say “Cost unavailable” when no cost is saved.</li>
+      <li>Recorded sales can understate demand when an item was out of stock; rows say so when the stock history shows it.</li>
+    </ul>
+  </div>
+</details>
+
+<nav class="reorder-views" aria-label="Show">
+  {% for k,label in filters.items() %}<a href="{{url_for('orders.reorder',view=k,q=term or None,supplier=supplier)}}" class="{{'active' if view==k}}" {{'aria-current=page' if view==k}}>{{label}} <span>{{counts[k]}}</span></a>{% endfor %}
+</nav>
+<form class="refill-filters" method="get" data-autosubmit>
+  <input type="hidden" name="view" value="{{view}}">
+  <label class="refill-search">Search<input class="form-control" type="search" name="q" value="{{term}}" placeholder="Product, SKU, barcode or supplier…"></label>
+  <label>Supplier<select class="form-select" name="supplier"><option value="">All suppliers</option>{% for s in suppliers %}<option value="{{s.id}}" {{'selected' if supplier==s.id}}>{{s.name}}</option>{% endfor %}</select></label>
+  <button class="btn btn-outline-secondary" data-autosubmit-fallback>Apply</button>
+  {% if term or supplier %}<a class="btn btn-link" href="{{url_for('orders.reorder',view=view)}}">Clear filters</a>{% endif %}
+</form>
+
+<form method="get" action="{{url_for('orders.reorder_review')}}" data-reorder-form>
+{% if rows %}
+<div class="reorder-head" aria-hidden="true"><span></span><span>Product</span><span>Available stock</span><span>Estimated stock cover</span><span>Incoming</span><span>Suggested order</span><span>Estimated cost</span><span></span></div>
+<section class="reorder-list" aria-label="Reorder suggestions">
+{% for r in rows %}{% set p=r.product %}{% set can=owner and r.order_qty>0 and not r.supplier.archived and not r.drafts %}
+  <article class="reorder-row is-{{r.status}}" id="reorder-{{p.id}}">
+    <div class="reorder-select">{% if can %}<input class="form-check-input" type="checkbox" name="product_ids" value="{{p.id}}" checked aria-label="Select {{p.name}}">{% endif %}</div>
+    <div class="refill-product"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><div><a href="{{url_for('catalog.product_detail',ident=p.id)}}"><strong>{{p.name}}</strong></a><small class="muted">{{p.sku}} · {{r.supplier.name}}</small>
+      <span class="badge {{'danger-soft' if r.status=='risk' else 'warning' if r.status=='order' else 'soft'}}">{{r.status_label}}</span></div></div>
+    <div class="refill-cell"><span class="refill-label">Available stock</span><strong>{{qty(r.available,p)}}</strong>{% if r.excluded %}<small class="muted">+{{r.excluded}} not counted</small>{% endif %}</div>
+    <div class="refill-cell"><span class="refill-label">Estimated stock cover</span>{% if r.cover is not none %}<strong>{{days(r.cover)}}</strong>{% else %}<strong>No recent demand</strong>{% endif %}<small class="muted">Planning horizon {{r.horizon}} days</small></div>
+    <div class="refill-cell"><span class="refill-label">Incoming</span>{% if r.incoming %}<strong>{{qty(r.incoming,p)}}</strong>{% for a in r.arrivals[:1] %}<small class="muted">{{'Due' if a.known else 'Est.'}} {{a.date.strftime('%b %d')}}{{'' if a.known else ' (not confirmed)'}}</small>{% endfor %}{% else %}<span class="muted">None</span>{% endif %}
+      {% for d in r.drafts %}<small><a href="{{url_for('orders.order_detail',ident=d)}}">On draft #{{'%04d'|format(d)}}</a></small>{% endfor %}</div>
+    <div class="refill-cell"><span class="refill-label">Suggested order</span>{% if r.order_qty %}<strong class="refill-amount">{{qty(r.order_qty,p)}}</strong>{% if r.pack_note %}<small>{{r.pack_note}}</small>{% endif %}{% else %}<strong>None</strong>{% endif %}</div>
+    <div class="refill-cell"><span class="refill-label">Estimated cost</span>{% if r.cost is not none %}<strong>{{r.cost|money}}</strong>{% elif r.order_qty %}<strong class="text-warning-emphasis">Cost unavailable</strong>{% else %}<span class="muted">—</span>{% endif %}</div>
+    <div class="refill-actions">{% if can %}<a class="btn btn-sm btn-outline-secondary" href="{{url_for('orders.reorder_review',product_ids=p.id)}}">Review</a>{% elif r.drafts and owner %}<a class="btn btn-sm btn-outline-secondary" href="{{url_for('orders.order_detail',ident=r.drafts[0])}}">Open draft</a>{% endif %}</div>
+    <div class="reorder-why">
+      <p class="mb-0">{{r.reason}}{% if r.refill %} <a href="{{url_for('inventory.refills',q=p.sku)}}">Refill shelves →</a>{% endif %}</p>
+      {% if r.flags %}<ul class="reorder-flags">{% for f in r.flags %}<li>{{f}}</li>{% endfor %}</ul>{% endif %}
+      <details class="reorder-calc"><summary>Show the calculation</summary><div class="calculation">
+        {{r.sold}} sold over {{r.days}} completed {{'day' if r.days==1 else 'days'}} ({{r.start.strftime('%b %d')}}–{{r.end.strftime('%b %d')}}) = {{'%.2f'|format(r.average)}} a day<br>
+        Planning horizon {{r.horizon}} days ({{r.lead}} lead + {{r.supplier.safety_days}} safety) → demand forecast {{r.forecast}}<br>
+        Target = larger of forecast {{r.forecast}} and reorder level {{r.threshold}} = {{r.target}}<br>
+        {{r.target}} − {{r.available}} available − {{r.incoming}} incoming = <strong>{{r.suggested}}</strong>{% if r.pack_note %} · {{r.pack_note}}{% endif %}
+      </div></details>
+    </div>
+  </article>
+{% endfor %}
+</section>
+{% if owner %}
+<div class="reorder-summary" data-summary>
+  <span><strong data-count>{{rows|selectattr('order_qty')|rejectattr('drafts')|list|length}}</strong> selected</span>
+  <span class="muted" data-suppliers></span>
+  <span class="muted" data-cost></span>
+  <button class="btn btn-primary" data-review>Review supplier drafts</button>
+</div>
+<script type="application/json" id="reorder-data">{{data|tojson}}</script>
+{% endif %}
+{% else %}
+<section class="panel refill-empty">
+  {% if view=='needs' and not term and not supplier %}<h2 class="h5">No additional orders suggested based on current stock and available data.</h2>
+  <p class="muted mb-0">Check <a href="{{url_for('orders.reorder',view='on_order')}}">Already on order</a> or <a href="{{url_for('orders.reorder',view='all')}}">All products</a> to see every item.</p>
+  {% else %}<h2 class="h5">Nothing matches these filters.</h2><p class="mb-0"><a href="{{url_for('orders.reorder',view='all')}}">Show all products</a></p>{% endif %}
+</section>
+{% endif %}
+</form>
+{% endblock %}

@@ -63,9 +63,9 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 |---|---|
 | `common.py` | `DomainError`, `scoped()` (store-safe lookup), `lock_store()` (write lock + role check), `whole()` (number validation) |
 | `inventory.py` | **Stock engine.** `execute()` records sale, receipt, transfer, opening, order receipt, bill receipt, reversal or count approval atomically, with duplicate-submit protection. `reconciliation()` |
-| `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − stock − incoming`, plus shelf refill suggestions |
+| `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − available stock − outstanding incoming`; case/minimum rounding (`purchase_quantity`), stock cover, stockout-before-delivery, data-quality flags, page filters (`matches`) |
 | `locations.py` | **Stock locations page**: products per place with quantities, owner-set capacity (product slots per place, space per product in its own unit), per-place minimum/target levels, the room check (owner override needs a reason), add/edit locations (type, description, directions, parent, status, photo), archive/restore/delete-if-unused rules, history and undo of a move |
-| `orders.py` | Draft purchase orders per supplier; edit, approve (override reason if over the suggestion), cancel |
+| `orders.py` | Draft purchase orders per supplier (duplicate drafts refused, receiving place checked for storage); edit, approve (override reason if over the suggestion), mark sent with delivery date, cancel or cancel the remaining quantity. `stage()` names where an order is. Partial receiving is `order_receipt` in `inventory.py` |
 | `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |
 | `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |
 | `scan.py` | QR payload, SKU or package **barcode** → product; barcode check-digit validation |
@@ -98,6 +98,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 |---|---|
 | `tests/conftest.py` | Fixtures: migrated temporary database, two stores, owner/staff users, sample stock |
 | `test_domain.py` | Reorder maths, atomic moves, idempotency, concurrency, rollback, counts |
+| `test_reorder_assistant.py` | Proposal baseline (22), demand/data-quality flags, eligible stock, incoming, cases/minimums, cost unavailable, page filters, drafts, approval, partial receiving, exports |
 | `test_http.py` | Login, roles, store isolation, CSRF, pages, exports |
 | `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |
 | `test_invoice_ml.py` | OCR on a real invoice image (resized/tilted), PDF and email parsing |

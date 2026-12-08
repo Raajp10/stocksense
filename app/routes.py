@@ -5,6 +5,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 import csv
 import re
+from datetime import date
 from uuid import uuid4
 from flask import (make_response, Blueprint, render_template, request, redirect, url_for, flash, abort,
                    send_file, send_from_directory, current_app, jsonify)
@@ -18,8 +19,8 @@ from .models import (User, Store, Product, Supplier, Location, StockBalance, Sto
     ShelfRule, PurchaseOrder, PurchaseOrderItem, StockCountRequest, Sale, DocumentImport, CountSession, CountSessionLine)
 from .services.common import DomainError, scoped, lock_store, whole, units, plural_unit
 from .services.inventory import execute, quantity, submit_count
-from .services.reorder import recommendations
-from .services.orders import create_drafts, change_order
+from .services.reorder import recommendations, matches as reorder_matches, FILTERS as REORDER_FILTERS
+from .services.orders import create_drafts, change_order, stage as order_stage
 from .services.scan import resolve
 from .services.media import save_image, remove_image
 from .services.reporting import report
@@ -229,7 +230,9 @@ def product_edit(ident=None):
                 description=text_field("description",1000,False), category=category,
                 unit=unit, cost_cents=cents("cost"), price_cents=cents("price"),
                 reorder_level=whole(request.form.get("reorder_level")), supplier_id=supplier_id,
-                storage=request.form.get("storage") if request.form.get("storage") in ("ambient", "chilled", "frozen") else None)
+                storage=request.form.get("storage") if request.form.get("storage") in ("ambient", "chilled", "frozen") else None,
+                pack_size=_optional_whole("pack_size", 1, 10_000), min_order_qty=_optional_whole("min_order_qty", 1, 100_000),
+                shelf_life_days=_optional_whole("shelf_life_days", 1, 3_650))
             photo = request.files.get("photo")
             if photo and photo.filename:
                 photo_key = save_image(photo)  # validated + resized; removed again below if saving fails
@@ -1179,59 +1182,135 @@ def count_decision(ident,decision):
     return redirect(url_for("inventory.counts"))
 
 
+def _reorder_scope():
+    """Filters shared by the reorder page and its CSV: view, search text and supplier."""
+    view=request.args.get("view","needs")
+    view=view if view in REORDER_FILTERS else "needs"
+    term=request.args.get("q","").strip()[:80]
+    supplier=request.args.get("supplier",type=int)
+    return view,term,supplier
+
+
 @orders.route("/reorder",methods=["GET","POST"])
 @login_required
 def reorder():
-    """Reorder assistant page; owners can create supplier draft orders from the suggestions."""
+    """Reorder assistant: what to order, why, and the estimated cost. Opens on what needs ordering, most urgent first."""
     if request.method=="POST":
         if current_user.role!="owner":
             abort(403)
+        return redirect(url_for("orders.reorder_review",product_ids=request.form.getlist("product_ids")))
+    view,term,supplier=_reorder_scope()
+    every=recommendations(sid())
+    shown=[r for r in every if reorder_matches(r,view,term,supplier)]
+    counts={k:sum(reorder_matches(r,k) for r in every) for k in REORDER_FILTERS}
+    return render_template("reorder.html",rows=shown,counts=counts,view=view,term=term,supplier=supplier,
+        filters=REORDER_FILTERS,suppliers=sorted({r["supplier"].id:r["supplier"] for r in every}.values(),key=lambda s:s.name),
+        data={str(r["product"].id):dict(supplier=r["supplier"].id,cost=r["cost"],qty=r["order_qty"]) for r in shown})
+
+
+def _receiving_places(product,places):
+    """Places a product can be received at (active, available, suitable storage), and the one it's stored at now."""
+    from .services.locations import storage_problem,place_type
+    suitable=[l for l in places if not storage_problem(product,l)]
+    stored=[l for l in suitable if place_type(l)=="backroom" and quantity(sid(),product.id,l.id)>0]
+    return suitable,(stored[0].id if len(stored)==1 else None)
+
+
+@orders.route("/reorder/review",methods=["GET","POST"])
+@owner_required
+def reorder_review():
+    """Owner: review selected suggestions per supplier, adjust quantities and receiving places, then create drafts."""
+    from .services.orders import duplicates
+    source=request.form if request.method=="POST" else request.args
+    ids=[]
+    for v in source.getlist("product_ids"):
+        if str(v).isdigit() and int(v) not in ids:
+            ids.append(int(v))
+    every={r["product"].id:r for r in recommendations(sid())}
+    if request.method=="POST":
+        lines={pid:{"quantity":(request.form.get(f"qty_{pid}") or "0").strip(),"destination_id":request.form.get(f"dest_{pid}","")} for pid in ids}
         try:
-            selected={whole(v,1) for v in request.form.getlist("product_ids")}
-            if not selected:
-                raise DomainError("Select at least one product to order.")
-            created=create_drafts(current_user,whole(request.form.get("destination_id"),1),selected)
-            flash(f"Created {len(created)} supplier draft(s). Review before approval.","success")
-            return redirect(url_for("orders.order_list"))
+            created=create_drafts(current_user,lines=lines)
+            flash(f"Created {len(created)} supplier draft{'s' if len(created)!=1 else ''}. Drafts don’t change stock and nothing has been sent to the supplier.","success")
+            return redirect(url_for("orders.order_detail",ident=created[0]) if len(created)==1 else url_for("orders.order_list"))
         except (DomainError,IntegrityError,OperationalError) as exc:
             fail(exc)
-    return render_template("reorder.html",recommendations=recommendations(sid()),locations=rows(Location))
+    selected=[every[i] for i in ids if i in every]
+    if not selected:
+        flash("Select at least one product to review.","danger")
+        return redirect(url_for("orders.reorder"))
+    places=[l for l in rows(Location) if l.status!="unavailable"]
+    groups={}
+    for r in selected:
+        suitable,stored=_receiving_places(r["product"],places)
+        groups.setdefault(r["supplier"].id,dict(supplier=r["supplier"],rows=[]))["rows"].append(dict(r=r,places=suitable,stored=stored))
+    for g in groups.values():
+        known=[x["r"]["cost"] for x in g["rows"] if x["r"]["cost"] is not None]
+        g.update(cost=sum(known),unknown=len(g["rows"])-len(known))
+    return render_template("reorder_review.html",groups=sorted(groups.values(),key=lambda g:g["supplier"].name),
+        duplicates=duplicates(sid(),ids),ids=ids)
 
 
 @orders.get("/orders")
 @login_required
 def order_list():
     """List all purchase orders."""
-    return render_template("orders.html",orders=list(reversed(rows(PurchaseOrder,False))),suppliers={s.id:s for s in rows(Supplier,False)})
+    orders_=list(reversed(rows(PurchaseOrder,False)))
+    return render_template("orders.html",orders=orders_,suppliers={s.id:s for s in rows(Supplier,False)},stages={o.id:order_stage(o) for o in orders_})
+
+
+def _delivery_date(text):
+    """Optional YYYY-MM-DD from a date input."""
+    text=(text or "").strip()
+    if not text:
+        return None
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise DomainError("Enter the delivery date as YYYY-MM-DD.") from None
 
 
 @orders.route("/orders/<int:ident>",methods=["GET","POST"])
 @login_required
 def order_detail(ident):
-    """One purchase order: edit/approve/cancel (owner) or receive the delivery."""
+    """One purchase order: edit/approve/mark sent/cancel (owner) or receive all or part of the delivery (owner or staff)."""
     order=find(PurchaseOrder,ident)
     if request.method=="POST":
         action=request.form.get("action")
         try:
             if action=="receive":
                 if request.form.get("confirm")!="yes":
-                    raise DomainError("Confirm the complete delivery before receiving this order.")
-                result=execute(current_user,"order_receipt",{"order_id":ident},request.form.get("token"))
-                flash("Already received; no duplicate stock added." if result["duplicate"] else "Complete order received.","success")
+                    raise DomainError("Confirm you checked the delivery before receiving it.")
+                lines={str(i.id):(request.form.get(f"recv_{i.id}") or "0").strip() for i in order.items}
+                result=execute(current_user,"order_receipt",{"order_id":ident,"lines":lines},request.form.get("token"))
+                if result.get("duplicate"):
+                    flash("Already received; no duplicate stock added.","success")
+                elif result["complete"]:
+                    flash(f"Received {result['received']} units. Order complete.","success")
+                else:
+                    flash(f"Received {result['received']} units. {result['remaining']} still expected: receive them later or cancel the rest.","success")
             else:
                 if current_user.role!="owner":
                     abort(403)
                 edits={str(i.id):{"quantity":request.form.get(f"qty_{i.id}",i.quantity),"destination_id":request.form.get(f"dest_{i.id}",i.destination_id)} for i in order.items}
-                change_order(current_user,ident,action,edits if action in ("edit","approve") else None,request.form.get("override_reason",""))
-                flash("Order updated.","success")
+                change_order(current_user,ident,action,edits if action in ("edit","approve") else None,request.form.get("override_reason",""),
+                             _delivery_date(request.form.get("expected_on")) if action in ("sent","expected") else None)
+                flash({"approve":"Order approved. It has not been sent: send it to the supplier yourself (PDF, CSV or email), then mark it as sent.",
+                       "sent":"Marked as sent to the supplier.","expected":"Delivery date saved.",
+                       "cancel":"Order cancelled." if order.status=="cancelled" else "Remaining quantity cancelled; received stock stays."}.get(action,"Order updated."),"success")
             return redirect(url_for("orders.order_detail",ident=ident))
         except (DomainError,IntegrityError,OperationalError) as exc:
             fail(exc)
     current={r["product"].id:r for r in recommendations(sid())}
     from .services.purchase_order import email_link
-    return render_template("order_detail.html",order=order,supplier=find(Supplier,order.supplier_id),order_email=email_link(order),
-        products={p.id:p for p in rows(Product,False)},locations=rows(Location),location_map={l.id:l for l in rows(Location,False)},
-        source_document=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==sid(),DocumentImport.order_id==ident)),recommendations=current,current_balances={i.id:quantity(sid(),i.product_id,i.destination_id) for i in order.items},token=request.form.get("token") or uuid4().hex)
+    from .services.orders import duplicates
+    locs=[l for l in rows(Location) if l.status!="unavailable"]
+    return render_template("order_detail.html",order=order,stage=order_stage(order),supplier=find(Supplier,order.supplier_id),order_email=email_link(order),
+        products={p.id:p for p in rows(Product,False)},locations=locs,places={i.id:_receiving_places(find(Product,i.product_id),locs)[0] for i in order.items},
+        location_map={l.id:l for l in rows(Location,False)},
+        source_document=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==sid(),DocumentImport.order_id==ident)),recommendations=current,
+        current_balances={i.id:quantity(sid(),i.product_id,i.destination_id) for i in order.items},token=request.form.get("token") or uuid4().hex,
+        other_drafts={pid:[d for d in ids if d!=order.id] for pid,ids in duplicates(sid(),[i.product_id for i in order.items]).items()} if order.status=="draft" else {})
 
 
 @orders.post("/orders/<int:ident>/check-line")
@@ -1257,10 +1336,14 @@ def csv_safe(value):
     return text
 
 
-def csv_response(name,columns,data):
-    """Build a downloadable CSV file response."""
+def csv_response(name,columns,data,notes=()):
+    """Build a downloadable CSV file response. `notes` are short lines written above the header (scope, caveats)."""
     output=StringIO(newline="")
     writer=csv.writer(output)
+    for note in notes:
+        writer.writerow([csv_safe(note)])
+    if notes:
+        writer.writerow([])
     writer.writerow(columns)
     for row in data:
         writer.writerow([csv_safe(v) if isinstance(v,str) else v for v in row])
@@ -1284,8 +1367,20 @@ def export(kind):
                 data.append([p.sku,p.name,p.unit,"",0,p.cost_cents,p.price_cents,0])
         return csv_response(kind,["SKU","Product","Unit","Location","Quantity","Unit cost cents","Price cents","Stock value cents"],data)
     if kind=="reorder":
-        return csv_response(kind,["SKU","Product","Supplier","Stock","Average daily sales","Coverage days","Forecast target","Threshold","Approved incoming","Suggested units","Unit cost cents"],
-            [[r["product"].sku,r["product"].name,r["supplier"].name,r["stock"],r["average"],r["coverage"],r["forecast"],r["threshold"],r["incoming"],r["suggested"],r["product"].cost_cents] for r in recommendations(sid())])
+        view,term,supplier=_reorder_scope()
+        every=recommendations(sid())
+        chosen=[r for r in every if reorder_matches(r,view,term,supplier)]
+        scope=REORDER_FILTERS[view]+(f", search “{term}”" if term else "")+(f", supplier {find(Supplier,supplier).name}" if supplier else "")
+        return csv_response(f"reorder-{view.replace('_','-')}",["SKU","Product","Supplier","Status","Available stock","Excluded stock","Average daily sales",
+            "Sales days counted","Estimated stock cover days","Lead time days","Planning horizon days","Forecast","Reorder level (minimum target)","Target",
+            "Incoming (approved, outstanding)","Formula suggestion","Pack size","Supplier minimum","Order quantity","Unit cost","Estimated cost","Reason","Warnings"],
+            [[r["product"].sku,r["product"].name,r["supplier"].name,r["status_label"],r["available"],r["excluded"],round(r["average"],2),r["days"],
+              round(r["cover"],1) if r["cover"] is not None else "No recent demand",r["lead"],r["horizon"],r["forecast"],r["threshold"],r["target"],r["incoming"],
+              r["suggested"],r["product"].pack_size or "",r["product"].min_order_qty or "",r["order_qty"],
+              f"{r['product'].cost_cents/100:.2f}" if r["product"].cost_cents else "Cost unavailable",
+              f"{r['cost']/100:.2f}" if r["cost"] is not None else ("Cost unavailable" if r["order_qty"] else ""),r["reason"]," | ".join(r["flags"])] for r in chosen],
+            notes=[f"StockSense reorder suggestions. Scope: {scope} ({len(chosen)} of {len(every)} active products).",
+                   "Suggestions only: nothing has been ordered. Costs are estimates from saved unit costs and exclude tax and shipping."])
     if kind=="sales":
         try:
             data=report(sid(),request.args.get("start"),request.args.get("end"))
@@ -1299,11 +1394,21 @@ def export(kind):
 @exports.get("/orders/<int:ident>/export.csv")
 @owner_required
 def order_export(ident):
-    """Owner: download one purchase order as CSV (ready to send to the supplier)."""
+    """Owner: download one purchase order as CSV. Drafts are labelled; unknown costs are flagged, not shown as $0."""
     order=find(PurchaseOrder,ident)
     supplier=find(Supplier,order.supplier_id)
-    return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity","Unit cost cents","Line total cents"],
-        [[ident,order.status,supplier.name,find(Product,i.product_id).sku,find(Product,i.product_id).name,find(Location,i.destination_id).code,i.quantity,i.cost_cents,i.quantity*i.cost_cents] for i in order.items])
+    stage=order_stage(order)
+    notes=[f"Purchase order #{ident:04d} for {supplier.name}. Status: {stage}."]
+    if order.status=="draft":
+        notes.append("DRAFT: not approved and not sent to the supplier.")
+    elif order.status=="approved" and not order.sent_at:
+        notes.append("Approved inside StockSense; not yet marked as sent to the supplier.")
+    notes.append("Totals exclude tax and shipping. Lines without a saved unit cost say “Cost unavailable”.")
+    def money_or(cents):
+        return f"{cents/100:.2f}" if cents else "Cost unavailable"
+    return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity ordered","Received","Cancelled","Outstanding","Unit cost","Line total"],
+        [[ident,stage,supplier.name,find(Product,i.product_id).sku,find(Product,i.product_id).name,find(Location,i.destination_id).code,i.quantity,
+          i.received_quantity or 0,i.cancelled_quantity or 0,i.outstanding,money_or(i.cost_cents),money_or(i.quantity*i.cost_cents)] for i in order.items],notes=notes)
 
 
 @exports.get("/orders/<int:ident>/purchase-order.pdf")

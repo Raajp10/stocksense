@@ -1,32 +1,84 @@
-"""Purchase-order workflow: build supplier drafts from reorder suggestions, then edit, approve or cancel them."""
-from sqlalchemy import select
+"""Purchase-order workflow.
+
+recommendation -> draft (per supplier, never changes stock) -> owner review/edit -> approval (internal only:
+StockSense does not send anything to the supplier) -> marked as sent (optional, with a confirmed delivery date)
+-> receiving (complete or partial, see inventory.execute 'order_receipt') -> remaining quantity received or
+cancelled. Only approved, outstanding quantities count as incoming stock in the reorder assistant.
+"""
+from datetime import date
 from ..extensions import db
 from ..models import PurchaseOrder, PurchaseOrderItem, Product, Supplier, Location, now
 from .common import DomainError, lock_store, scoped, whole
-from .reorder import recommendations
+from .reorder import recommendations, open_orders
 
 
-def create_drafts(actor, destination_id, selected=None):
-    """Owner action: create one draft purchase order per supplier from current reorder suggestions (optionally only `selected` products)."""
+def check_destination(store_id, product, location_id):
+    """A receiving place must exist, be active and available, and suit the product's storage."""
+    from .locations import storage_problem
+    try:
+        loc = scoped(Location, whole(location_id, 1), store_id, active=True)
+    except DomainError:
+        raise DomainError(f"Choose where {product.name} will be received.") from None
+    if loc.status == "unavailable":
+        raise DomainError(f"{loc.code} is marked unavailable. Choose another receiving place for {product.name}.")
+    problem = storage_problem(product, loc)
+    if problem:
+        raise DomainError(f"{product.name} can't be received at {loc.code}. {problem}")
+    return loc
+
+
+def duplicates(store_id, product_ids):
+    """{product_id: [open draft ids]} for products that already sit on a draft."""
+    found = open_orders(store_id)
+    return {pid: found[pid]["drafts"] for pid in product_ids if pid in found and found[pid]["drafts"]}
+
+
+def create_drafts(actor, destination_id=None, selected=None, lines=None):
+    """Owner action: one draft purchase order per supplier. Never changes stock.
+
+    lines = {product_id: {"quantity": n, "destination_id": id}} from the review step (quantities may differ
+    from the suggestion; 0 leaves the product out). Without lines, the current suggestions for `selected`
+    products (or all) are used with one receiving place (older callers). A product that is already on an
+    open draft is refused, so double-clicking or reopening the review never creates a duplicate."""
     try:
         actor = lock_store(actor, owner=True)
-        scoped(Location, destination_id, actor.store_id, active=True)
-        rows = recommendations(actor.store_id)
-        # Group suggested products by supplier: one draft order per supplier.
+        rows = {r["product"].id: r for r in recommendations(actor.store_id)}
+        if lines is None:
+            if destination_id is None:
+                raise DomainError("Choose a receiving place.")
+            lines = {pid: dict(quantity=r["order_qty"], destination_id=destination_id) for pid, r in rows.items()
+                     if r["order_qty"] > 0 and (selected is None or pid in selected)}
+        wanted = {}
+        for pid, line in lines.items():
+            pid = int(pid)
+            if pid not in rows:
+                raise DomainError("A selected product is no longer active.")
+            qty = whole(line.get("quantity", 0))
+            if qty:
+                wanted[pid] = (qty, line.get("destination_id"))
+        if not wanted:
+            raise DomainError("Nothing to order: every quantity is zero.")
+        dupes = duplicates(actor.store_id, wanted)
+        if dupes:
+            pid, ids = next(iter(dupes.items()))
+            raise DomainError(f"{rows[pid]['product'].name} is already on draft order #{ids[0]:04d}. "
+                              "Open that draft instead of creating another.")
         groups = {}
-        for row in rows:
-            p, supplier = row["product"], row["supplier"]
-            if row["suggested"] > 0 and not supplier.archived and (selected is None or p.id in selected):
-                groups.setdefault(p.supplier_id, []).append(row)
+        for pid, (qty, dest) in wanted.items():
+            row = rows[pid]
+            if row["supplier"].archived:
+                raise DomainError(f"{row['supplier'].name} is archived, so {row['product'].name} can't be ordered from it.")
+            loc = check_destination(actor.store_id, row["product"], dest)
+            groups.setdefault(row["supplier"].id, []).append((row, qty, loc))
         orders = []
-        for supplier_id, items in groups.items():
+        for supplier_id, items in sorted(groups.items()):
             order = PurchaseOrder(store_id=actor.store_id, supplier_id=supplier_id, created_by=actor.id)
             db.session.add(order)
             db.session.flush()
-            for row in items:
+            for row, qty, loc in items:
                 p = row["product"]
-                db.session.add(PurchaseOrderItem(store_id=actor.store_id, order_id=order.id,
-                    product_id=p.id, destination_id=destination_id, quantity=row["suggested"], cost_cents=p.cost_cents))
+                db.session.add(PurchaseOrderItem(store_id=actor.store_id, order_id=order.id, product_id=p.id,
+                    destination_id=loc.id, quantity=qty, cost_cents=p.cost_cents, suggested_quantity=row["order_qty"]))
             orders.append(order.id)
         db.session.commit()
         return orders
@@ -35,10 +87,29 @@ def create_drafts(actor, destination_id, selected=None):
         raise
 
 
-def change_order(actor, order_id, action, edits=None, override_reason=""):
-    """Owner action on an order: 'edit' or 'approve' a draft, or 'cancel' a draft/approved order.
+def stage(order):
+    """Where an order is, in plain words (the database status plus receiving and 'sent' details)."""
+    received = sum(i.received_quantity or 0 for i in order.items)
+    cancelled = sum(i.cancelled_quantity or 0 for i in order.items)
+    if order.status == "draft":
+        return "Draft"
+    if order.status == "cancelled":
+        return "Cancelled"
+    if order.status == "received":
+        return "Closed (rest cancelled)" if cancelled else "Received"
+    if received:
+        return "Partially received"
+    return "Sent to supplier" if order.sent_at else "Approved (not sent)"
 
-    Approving more than the current suggestion requires a written override reason.
+
+def change_order(actor, order_id, action, edits=None, override_reason="", expected_on=None):
+    """Owner action on an order.
+
+    edit / approve  a draft (approving more than the current suggestion needs a 5-250 character reason)
+    sent            record that the owner sent an approved order to the supplier (optionally with a delivery date)
+    expected        set or clear the supplier's confirmed delivery date
+    cancel          a draft or an approved order; if part was already received, the remaining quantity is
+                    cancelled and the order is closed (what was received stays in stock)
     """
     try:
         actor = lock_store(actor, owner=True)
@@ -46,7 +117,20 @@ def change_order(actor, order_id, action, edits=None, override_reason=""):
         if action == "cancel":
             if order.status not in ("draft", "approved"):
                 raise DomainError("Only draft or approved orders can be cancelled.")
-            order.status = "cancelled"
+            if any(i.received_quantity for i in order.items):
+                for item in order.items:
+                    item.cancelled_quantity = (item.cancelled_quantity or 0) + item.outstanding
+                order.status, order.received_at = "received", order.received_at or now()
+            else:
+                order.status = "cancelled"
+        elif action in ("sent", "expected"):
+            if order.status != "approved":
+                raise DomainError("Only an approved order that is still expected can be updated.")
+            if expected_on is not None and not isinstance(expected_on, date):
+                raise DomainError("Enter the delivery date as YYYY-MM-DD.")
+            if action == "sent":
+                order.sent_at = order.sent_at or now()
+            order.expected_on = expected_on
         elif action in ("edit", "approve"):
             if order.status != "draft":
                 raise DomainError("Only draft orders can be edited or approved.")
@@ -54,26 +138,27 @@ def change_order(actor, order_id, action, edits=None, override_reason=""):
                 for item in list(order.items):
                     edit = edits.get(str(item.id), {})
                     qty = whole(edit.get("quantity", item.quantity))
-                    dest = whole(edit.get("destination_id", item.destination_id), 1)
-                    scoped(Location, dest, actor.store_id, active=True)
                     if qty == 0:
                         db.session.delete(item)
                         order.items.remove(item)
-                    else:
-                        item.quantity, item.destination_id = qty, dest
+                        continue
+                    product = scoped(Product, item.product_id, actor.store_id)
+                    item.quantity = qty
+                    item.destination_id = check_destination(actor.store_id, product,
+                                                            edit.get("destination_id", item.destination_id)).id
             if not order.items:
                 raise DomainError("Keep at least one order line, or cancel this draft.")
             # Re-check demand at approval time; buying more than suggested needs a reason.
             if action == "approve":
                 scoped(Supplier, order.supplier_id, actor.store_id, active=True)
-                current = {r["product"].id:r for r in recommendations(actor.store_id)}
+                current = {r["product"].id: r for r in recommendations(actor.store_id)}
                 for item in order.items:
-                    scoped(Product, item.product_id, actor.store_id, active=True)
-                    scoped(Location, item.destination_id, actor.store_id, active=True)
-                    if item.product_id not in current or item.quantity > current[item.product_id]["suggested"]:
-                        if not 5<=len(override_reason.strip())<=250:
+                    product = scoped(Product, item.product_id, actor.store_id, active=True)
+                    check_destination(actor.store_id, product, item.destination_id)
+                    if item.product_id not in current or item.quantity > current[item.product_id]["order_qty"]:
+                        if not 5 <= len(override_reason.strip()) <= 250:
                             raise DomainError("Demand or incoming stock changed. Reduce quantities to the current recommendation before approval, or enter a purchasing override reason (5–250 characters).")
-                order.approval_note=override_reason.strip()[:250]
+                order.approval_note = override_reason.strip()[:250]
                 order.status, order.approved_at, order.approved_by = "approved", now(), actor.id
         else:
             raise DomainError("Unknown order action.")

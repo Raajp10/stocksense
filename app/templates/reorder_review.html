@@ -1,0 +1,34 @@
+{# reorder_review.html: owner reviews selected suggestions per supplier, then creates draft purchase orders (no stock changes). -#}
+{% extends 'base.html' %}
+{% block content %}
+{% macro qty(n,p) %}{{n}} {{p.unit|plural_unit(n)}}{% endmacro %}
+<a class="back-link" href="{{url_for('orders.reorder')}}">← Reorder assistant</a>
+<div class="loc-heading"><div><h1>Review supplier drafts</h1><p class="muted mb-0">One draft per supplier. Drafts don’t change stock and aren’t sent to anyone: you approve and send them later.</p></div></div>
+{% if duplicates %}<section class="note mb-3" role="alert"><strong>Already on a draft</strong>
+  <ul class="mb-0">{% for g in groups %}{% for x in g.rows %}{% if x.r.product.id in duplicates %}<li>{{x.r.product.name}} is on {% for d in duplicates[x.r.product.id] %}<a href="{{url_for('orders.order_detail',ident=d)}}">draft #{{'%04d'|format(d)}}</a>{% endfor %}. Set it to 0 here, or open that draft instead.</li>{% endif %}{% endfor %}{% endfor %}</ul></section>{% endif %}
+<form method="post">
+  <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+  {% for g in groups %}
+  <section class="panel reorder-group">
+    <div class="reorder-group-head"><h2>{{g.supplier.name}}</h2>
+      <span class="muted">Lead time {{g.supplier.lead_time_days}} days · Estimated {{g.cost|money}}{% if g.unknown %} + {{g.unknown}} line{{'s' if g.unknown!=1}} with cost unavailable{% endif %} · excludes tax and shipping</span></div>
+    {% for x in g.rows %}{% set r=x.r %}{% set p=r.product %}
+    <div class="review-line">
+      <input type="hidden" name="product_ids" value="{{p.id}}">
+      <div class="refill-product"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><div><strong>{{p.name}}</strong><small class="muted">{{p.sku}}</small><small>{{r.reason}}</small>
+        {% for a in r.arrivals %}<small class="muted">Already on order #{{'%04d'|format(a.order)}}: {{qty(a.quantity,p)}}, {{'due' if a.known else 'estimated'}} {{a.date.strftime('%b %d')}}</small>{% endfor %}</div></div>
+      <div class="refill-cell"><span class="refill-label">Suggested</span><strong>{{qty(r.order_qty,p)}}</strong>{% if r.pack_note %}<small>{{r.pack_note}}</small>{% endif %}<small class="muted">Formula: {{r.suggested}}</small></div>
+      <label class="refill-cell">Order quantity<input class="form-control" type="number" name="qty_{{p.id}}" min="0" step="{{p.pack_size or 1}}" value="{{request.form.get('qty_'~p.id, r.order_qty)}}" aria-label="Order quantity for {{p.name}}"><small class="muted">0 leaves it out{% if p.pack_size and p.pack_size>1 %} · cases of {{p.pack_size}}{% endif %}</small></label>
+      <label class="refill-cell">Receive at<select class="form-select" name="dest_{{p.id}}" required aria-label="Receiving place for {{p.name}}">
+        <option value="">Choose where it will be received…</option>
+        {% set chosen=request.form.get('dest_'~p.id, x.stored|string if x.stored else '') %}
+        {% for l in x.places %}<option value="{{l.id}}" {{'selected' if chosen==l.id|string}}>{{l.code}} · {{l.name}}{{' — stored here' if x.stored==l.id}}</option>{% endfor %}
+      </select>{% if not x.places %}<small class="text-danger">No suitable place for its storage need. Add one on Stock locations.</small>{% elif p.storage %}<small class="muted">Only places suited to {{p.storage}} storage are listed.</small>{% endif %}</label>
+      <div class="refill-cell"><span class="refill-label">Estimated cost</span>{% if r.cost is not none %}<strong>{{r.cost|money}}</strong><small class="muted">{{p.cost_cents|money}} each</small>{% else %}<strong>Cost unavailable</strong>{% endif %}</div>
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  <div class="reorder-summary"><span class="muted">Quantities above the suggestion need a reason when you approve the draft.</span><a class="btn btn-outline-secondary" href="{{url_for('orders.reorder')}}">Back</a><button class="btn btn-primary">Create drafts</button></div>
+</form>
+{% endblock %}

@@ -82,6 +82,9 @@ class Product(Scoped, db.Model):
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
     price_cents = db.Column(db.Integer, nullable=False, default=0)
     reorder_level = db.Column(db.Integer, nullable=False, default=0)
+    pack_size = db.Column(db.Integer, nullable=True)        # units per case the supplier sells; None = single units
+    min_order_qty = db.Column(db.Integer, nullable=True)    # supplier minimum order, in units; None = no minimum
+    shelf_life_days = db.Column(db.Integer, nullable=True)  # typical days before it expires; None = not tracked
     created_at = db.Column(db.DateTime, nullable=False, default=now)
     archived = db.Column(db.Boolean, nullable=False, default=False)
     supplier = db.relationship("Supplier", foreign_keys="[Product.store_id, Product.supplier_id]", viewonly=True)
@@ -247,7 +250,8 @@ class ShelfRule(Scoped, db.Model):
 
 
 class PurchaseOrder(Scoped, db.Model):
-    """Supplier order. Lifecycle: draft -> approved -> received (or cancelled)."""
+    """Supplier order. Lifecycle: draft -> approved (internal) -> [marked sent] -> received, partly or fully
+    (or cancelled). While some lines are still outstanding the status stays 'approved'; see services/orders.py."""
     supplier_id = db.Column(db.Integer, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="draft")
     created_by = db.Column(db.Integer, nullable=False)
@@ -257,6 +261,8 @@ class PurchaseOrder(Scoped, db.Model):
     approved_at = db.Column(db.DateTime)
     approval_note = db.Column(db.String(250), nullable=False, default="", server_default="")
     received_at = db.Column(db.DateTime)
+    sent_at = db.Column(db.DateTime)      # owner marked it as sent to the supplier (StockSense never sends it)
+    expected_on = db.Column(db.Date)      # delivery date the supplier confirmed; None = not confirmed
     items = db.relationship("PurchaseOrderItem", backref="order", lazy="selectin")
     __table_args__ = (
         UniqueConstraint("store_id", "id"), CheckConstraint("status IN ('draft','approved','received','cancelled')"),
@@ -272,8 +278,17 @@ class PurchaseOrderItem(Scoped, db.Model):
     order_id = db.Column(db.Integer, nullable=False)
     product_id = db.Column(db.Integer, nullable=False)
     destination_id = db.Column(db.Integer, nullable=False)
-    quantity = db.Column(db.Integer, nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)  # ordered
     cost_cents = db.Column(db.Integer, nullable=False)
+    suggested_quantity = db.Column(db.Integer)  # what the reorder assistant suggested when the draft was made
+    received_quantity = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    cancelled_quantity = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # remainder no longer expected
+
+    @property
+    def outstanding(self):
+        """Ordered but neither received nor cancelled."""
+        return max(0, self.quantity - (self.received_quantity or 0) - (self.cancelled_quantity or 0))
+
     __table_args__ = (
         UniqueConstraint("order_id", "product_id"), CheckConstraint("quantity > 0 AND cost_cents >= 0"),
         ForeignKeyConstraint(["store_id", "order_id"], ["purchase_order.store_id", "purchase_order.id"]),

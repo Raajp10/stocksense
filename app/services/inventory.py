@@ -127,18 +127,34 @@ def execute(actor, kind, payload, token):
                         actor_id=actor.id, operation_id=op.id))
             db.session.flush()
             result.update(product_id=product.id, total=quantity(actor.store_id, product.id))
-        # Receive a whole approved purchase order (all lines or nothing).
+        # Receive an approved purchase order: everything still outstanding, or payload["lines"] =
+        # {item id: units arriving now} for a partial delivery. Stock changes once per operation token, and a
+        # line can never receive more than is still outstanding. The order closes when nothing is left.
         elif kind == "order_receipt":
             order = scoped(PurchaseOrder, whole(payload["order_id"], 1), actor.store_id)
             if order.status != "approved":
-                raise DomainError("Only an approved, unreceived order can be received.")
+                raise DomainError("Only an approved order that is still expected can be received.")
             if not order.items:
                 raise DomainError("Order has no items.")
+            lines = payload.get("lines")
+            received = 0
             for item in sorted(order.items, key=lambda i: (i.product_id, i.destination_id)):
                 product = scoped(Product, item.product_id, actor.store_id, active=True)
-                move(actor, op, product, item.destination_id, item.quantity, f"Order #{order.id}", "order_receipt")
-            order.status, order.received_at, order.received_by = "received", now(), actor.id
-            result["order_id"] = order.id
+                now_in = item.outstanding if lines is None else whole(lines.get(str(item.id), 0))
+                if now_in > item.outstanding:
+                    raise DomainError(f"Only {item.outstanding} {product.unit} of {product.name} are still expected on this order.")
+                if now_in:
+                    move(actor, op, product, item.destination_id, now_in, f"Order #{order.id}", "order_receipt")
+                    item.received_quantity = (item.received_quantity or 0) + now_in
+                    received += now_in
+            if not received:
+                raise DomainError("Enter how many arrived for at least one line.")
+            order.received_by = actor.id
+            complete = all(i.outstanding == 0 for i in order.items)
+            if complete:
+                order.status, order.received_at = "received", now()
+            result.update(order_id=order.id, received=received, complete=complete,
+                          remaining=sum(i.outstanding for i in order.items))
         elif kind == "document_receipt":
             from .documents import receive_document
             result.update(receive_document(actor,op,payload))

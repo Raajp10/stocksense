@@ -168,12 +168,17 @@ def test_order_lifecycle_full_receipt_and_incoming(app,owner,product):
     assert quantity(1,1)==30 and reconciliation(1)==[]
 
 
-def test_duplicate_draft_approval_recomputed(app,owner,product):
+def test_duplicate_draft_refused_and_approval_recomputed(app,owner,product):
     make_history(owner,product,business_today())
     first=create_drafts(owner,2,{1})[0]
-    second=create_drafts(owner,2,{1})[0]
-    change_order(owner,first,'approve')
-    with pytest.raises(DomainError,match='Demand'): change_order(owner,second,'approve')
+    with pytest.raises(DomainError,match='already on draft order #'): create_drafts(owner,2,{1})
+    assert db.session.scalar(select(func.count(PurchaseOrder.id)))==1
+    # Another order approved meanwhile (e.g. from an imported supplier document): approval rechecks demand.
+    other=PurchaseOrder(store_id=1,supplier_id=1,created_by=owner.id,status='approved',approved_at=now())
+    db.session.add(other);db.session.flush()
+    db.session.add(PurchaseOrderItem(store_id=1,order_id=other.id,product_id=1,destination_id=2,quantity=10,cost_cents=350))
+    db.session.commit()
+    with pytest.raises(DomainError,match='Demand'): change_order(owner,first,'approve')
 
 
 def test_receipt_failure_rolls_back_all_lines(app,owner,product,monkeypatch):

@@ -60,17 +60,31 @@ def test_owner_end_to_end(page,live_url):
     page.get_by_label('Reorder level').fill('30')
     page.get_by_role('button',name='Save product').click()
     page.goto(live_url+'/reorder')
-    page.get_by_label('Default receiving location').select_option('2')
-    page.get_by_role('button',name='Create supplier drafts').click()
-    page.get_by_role('link',name='View order').first.click()
+    expect(page.get_by_role('heading',name='Reorder assistant')).to_be_visible()
+    expect(page.locator('details.reorder-help')).not_to_have_attribute('open','')  # explanation starts collapsed
+    expect(page.locator('[data-summary]')).to_contain_text('1 selected')
+    page.get_by_role('button',name='Review supplier drafts').click()
+    expect(page.get_by_role('heading',name='Review supplier drafts')).to_be_visible()
+    page.get_by_label('Receiving place for Oat milk').select_option('2')
+    page.get_by_role('button',name='Create drafts').click()
+    expect(page.get_by_role('alert')).to_contain_text('Drafts don’t change stock')
     page.get_by_role('button',name='Approve order').click()
+    expect(page.get_by_role('alert')).to_contain_text('It has not been sent')
     page.get_by_label('SKU or QR payload').fill('OAT-001')
     page.get_by_role('button',name='Check line').click()
     expect(page.get_by_role('alert')).to_contain_text('Matched Oat milk')
-    page.get_by_label('I checked every quantity').check()
-    page.get_by_role('button',name='Receive complete order').click()
-    expect(page.get_by_role('alert')).to_contain_text('Complete order received')
-    expect(page.get_by_role('button',name='Receive complete order')).to_have_count(0)
+    page.get_by_label('Arrived now: Oat milk').fill('20')
+    page.get_by_label('I checked these quantities').check()
+    page.get_by_role('button',name='Receive delivery').click()
+    expect(page.get_by_role('alert')).to_contain_text('4 still expected')
+    page.get_by_label('I checked these quantities').check()
+    page.get_by_role('button',name='Receive delivery').click()
+    expect(page.get_by_role('alert')).to_contain_text('Order complete')
+    expect(page.get_by_role('button',name='Receive delivery')).to_have_count(0)
+    page.set_viewport_size({'width':390,'height':844})
+    page.goto(live_url+'/reorder?view=all')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    page.set_viewport_size({'width':1280,'height':800})
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('30')
 
@@ -81,7 +95,7 @@ def test_staff_denial_and_mobile(page,live_url):
     expect(page.get_by_role('link',name='Team access')).to_have_count(0)
     response=page.goto(live_url+'/products/1/edit')
     assert response.status==403
-    for path in ['/','/products','/scan','/locations','/refills','/reorder','/orders','/counts']:
+    for path in ['/','/products','/scan','/locations','/refills','/reorder','/reorder?view=all','/orders','/counts']:
         page.goto(live_url+path)
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path
 
