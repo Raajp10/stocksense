@@ -307,3 +307,4 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 .refill-actions>.btn,.refill-actions .loc-menu>summary.btn{height:38px;display:inline-flex;align-items:center;justify-content:center;margin:0}
 .refill-actions .loc-menu{display:flex}.refill-actions .loc-menu>summary.btn{width:42px;padding:0;font-size:16px;line-height:1}
 .refill-actions .loc-menu{margin:0}
+.refill-actions{align-self:center}
