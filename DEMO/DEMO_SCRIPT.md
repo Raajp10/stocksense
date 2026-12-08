@@ -7,7 +7,7 @@
    - Chrome opens at the login page, and the `DEMO/bills` folder opens next to it.
    - The Terminal window shows the owner and staff passwords. **Keep that window open.**
 2. Sign in as **owner@stocksense.test** with the password from the Terminal window.
-3. Optional: open Oat milk → **Print QR label**, and print it to scan live.
+3. Optional: open Oat milk → **Print QR label** (tick *Show price*, pick copies) and print it to scan live. For barcodes, print `DEMO/barcodes/demo_barcodes.pdf`.
 4. All 18 demo products show real photos automatically.
 
 Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`), so the numbers below always match. Your normal data is never touched. To restart from scratch on the same day, close the window, delete that day's `demo-…db` file in `instance/`, and double-click again.
@@ -43,7 +43,7 @@ Every start uses a fresh demo store dated today (`instance/demo-YYYY-MM-DD.db`),
 | | | **Record 37 units sold** | Back on Overview: stock is down and profit is up. Upload the same file again → *This exact report was already recorded* |
 | W | "Waste is the other half of the problem." | **Scan & record → Waste** → type **SKU-013** (Croissants) → qty **2**, from **B-04**, reason **Expired** → *Review waste* → *Confirm waste* | The confirm page shows the write-off value at cost. Then **Overview → Thrown away** includes the croissants. Waste never counts as a sale, so it doesn't inflate reorder suggestions |
 | P | "Ready to send to the supplier." | **Purchase orders → Order #0001** (Midwest Dairy; the list shows newest first, so it is below #0002) | **Download PDF** gives a printable purchase order. **Email supplier** opens your mail app with the order already written to `orders@midwest.test` |
-| B | "It reads real product barcodes too." | Before class: **Products → Oat milk → Edit details → Barcode**, then type or scan the barcode of a real carton you bring (a USB barcode scanner types it for you) → *Save*. In class: **Scan & record → Sell → Start camera** → hold up the carton | It jumps straight to *Record a sale* for Oat milk. EAN-13, UPC-A, EAN-8 and Code 128 work, and so do StockSense QR labels |
+| B | "It reads real product barcodes too." | Before class: print `DEMO/barcodes/demo_barcodes.pdf` (every demo product already has its barcode linked; the code also shows on each product page). In class: **Scan & record → Sell → Start camera** → hold up the *Oat milk* barcode | It jumps straight to *Record a sale* for Oat milk. EAN-13, UPC-A, EAN-8 and Code 128 work, and so do StockSense QR labels. A USB barcode scanner can type the code into the box instead |
 
 ## If something goes wrong
 

@@ -84,6 +84,11 @@ def seed(app, reference=None):
     fridge=Location(store_id=store.id,code='F-01',name='Fridge F-01',kind='general',area='Counter',aisle='F',shelf='01',bin='Cold')
     db.session.add_all([shelf,back,fridge]);db.session.flush()
     names=['Oat milk','Almond milk','Whole milk','12 oz cups','12 oz lids','Paper napkins','Coffee beans','Earl Grey tea','Cocoa powder','Vanilla syrup','Caramel syrup','Sugar sachets','Croissants','Granola bars','Sparkling water','Orange juice','New seasonal blend','Gift cards']
+    # Printable demo barcodes (DEMO/barcodes/demo_barcodes.pdf): valid EAN-13 codes in the GS1 in-store
+    # range (prefix 2), so they can never clash with a real retail product's barcode.
+    barcodes=['2169446567466','2268126837483','2324841706654','2364160528490','2461267020954','2469172703450',
+        '2538614345203','2544495372245','2580028159631','2606131394087','2676734031474','2678739976682',
+        '2777285492094','2784330736768','2848044255592','2890649212623','2939944477846','2991594200434']
     products=[]
     for i,name in enumerate(names):
         supplier=suppliers[0 if i<3 else 1 if i<6 else 2]
@@ -93,7 +98,7 @@ def seed(app, reference=None):
             category='Dairy alternatives' if i<3 else 'Supplies' if i<6 else 'Pantry',
             unit='carton' if i<3 else 'unit',cost_cents=350 if i==0 else 80+(i*37)%600,
             price_cents=550 if i==0 else 150+(i*53)%1000,reorder_level=5 if i==0 else 10,
-            created_at=created,image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name,'OAT-001' if i==0 else f'SKU-{i+1:03}'))
+            created_at=created,barcode=barcodes[i],image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name,'OAT-001' if i==0 else f'SKU-{i+1:03}'))
         db.session.add(p);products.append(p)
     db.session.commit()
     for i,p in enumerate(products):

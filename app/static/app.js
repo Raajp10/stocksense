@@ -159,3 +159,9 @@ document.querySelectorAll('[data-remove-submit]').forEach(button=>{
  const box=button.form.querySelector('input[name="confirm"]');if(!box)return;
  const sync=()=>{button.disabled=!box.checked;};box.addEventListener('change',sync);sync();
 });
+
+// Option forms (label printing): apply a change straight away; the Update button is only a no-JS fallback.
+document.querySelectorAll('form[data-autosubmit]').forEach(form=>{
+ form.querySelectorAll('[data-autosubmit-fallback]').forEach(b=>b.hidden=true);
+ form.addEventListener('change',()=>form.requestSubmit());
+});

@@ -389,8 +389,15 @@ def qr(ident):
 @catalog.get("/products/<int:ident>/label")
 @login_required
 def label(ident):
-    """Printable shelf label with the QR code."""
-    return render_template("label.html", product=find(Product,ident))
+    """Printable shelf label with the QR code; options: show price, show barcode number, copies (1-12)."""
+    product=find(Product,ident)
+    chosen=request.args.get("options")=="1"  # unticked boxes are not sent, so "options" marks a submitted choice
+    show_price=(request.args.get("price")=="1") if chosen else product.price_cents>0
+    show_code=(request.args.get("code")=="1") if chosen else bool(product.barcode)
+    raw=request.args.get("copies","1")
+    copies=min(int(raw),12) if raw.isascii() and raw.isdigit() and int(raw)>0 else 1
+    return render_template("label.html",product=product,show_price=show_price and product.price_cents>0,
+        show_code=show_code,copies=copies)
 
 
 @catalog.post("/<entity>/<int:ident>/archive")

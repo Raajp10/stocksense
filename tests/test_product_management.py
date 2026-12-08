@@ -174,3 +174,24 @@ def test_unit_words_agree_with_counts():
     from app.services.common import units
     assert [units(97, 'unit'), units(1, 'unit'), units('1', 'carton'), units(4, 'box'), units(2, 'kg'), units(5, 'battery')] == \
         ['97 units', '1 unit', '1 carton', '4 boxes', '2 kg', '5 batteries']
+
+
+def test_label_print_options_price_code_and_copies(signed_in):
+    client = signed_in
+    page = client.get('/products/1/label').get_data(as_text=True)
+    assert 'Show price' in page and page.count('class="qr-label"') == 1
+    page = client.get('/products/1/label?options=1&price=1&code=1&copies=4').get_data(as_text=True)
+    assert page.count('class="qr-label"') == 4 and 'label-price' in page and 'Print 4 labels' in page
+    page = client.get('/products/1/label?options=1&copies=1').get_data(as_text=True)
+    assert 'label-price' not in page and 'label-code' not in page  # both boxes unticked
+    assert client.get('/products/1/label?copies=999').get_data(as_text=True).count('class="qr-label"') == 12
+    assert client.get('/products/1/label?copies=abc').status_code == 200
+
+
+def test_demo_seed_links_the_printed_barcodes():
+    import csv
+    from pathlib import Path
+    from app.cli import seed  # noqa: F401  (the list lives in seed; the sheet must match it)
+    rows = list(csv.DictReader((Path(__file__).parents[1] / 'DEMO' / 'barcodes' / 'demo_barcodes.csv').open()))
+    source = (Path(__file__).parents[1] / 'app' / 'cli.py').read_text()
+    assert len(rows) == 18 and all(r['Barcode (EAN-13)'] in source for r in rows)

@@ -54,7 +54,7 @@ def test_owner_sets_barcode_on_product_and_duplicates_are_refused(app, owner, si
     form2 = {**form, 'name': 'Rice 1kg', 'sku': 'RICE-1'}
     assert signed_in.post('/products/1/edit', data=form).status_code == 302
     page = signed_in.get('/products/1').get_data(as_text=True)
-    assert 'barcode 4006381333931' in page.casefold()
+    assert '<dt>barcode</dt><dd>4006381333931</dd>' in page.casefold()
     page = signed_in.post(f'/products/{other}/edit', data=form2).get_data(as_text=True)
     assert 'Another product already uses this barcode' in page
     page = signed_in.post(f'/products/{other}/edit', data={**form2, 'barcode': '4006381333932'}).get_data(as_text=True)

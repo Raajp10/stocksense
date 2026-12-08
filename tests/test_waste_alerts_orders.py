@@ -135,7 +135,7 @@ def test_product_barcode_saved_unique_and_scannable(signed_in):
     assert b'already uses this barcode' in page.data
     found = signed_in.post('/scan?mode=sale', data={'code': '4006381333931'})
     assert found.status_code == 302 and f'product_id={product.id}' in found.headers['Location']
-    assert b'Barcode 4006381333931' in signed_in.get(f'/products/{product.id}').data
+    assert b'<dt>Barcode</dt><dd>4006381333931</dd>' in signed_in.get(f'/products/{product.id}').data
     assert product.name.encode() in signed_in.get('/products?q=4006381333931').data
 
 
