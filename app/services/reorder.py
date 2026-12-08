@@ -11,7 +11,7 @@ from math import ceil
 from zoneinfo import ZoneInfo
 from sqlalchemy import select, func
 from ..extensions import db
-from ..models import Store, Product, Sale, PurchaseOrder, PurchaseOrderItem, ShelfRule, Location
+from ..models import Store, Product, Sale, PurchaseOrder, PurchaseOrderItem
 from .inventory import quantity
 
 
@@ -64,15 +64,6 @@ def recommendations(store_id, today=None):
 
 
 def shelf_refills(store_id):
-    """Shelf refill suggestions: how many units to move from backroom to each shelf to reach its ShelfRule target."""
-    rows = []
-    for rule in db.session.scalars(select(ShelfRule).where(ShelfRule.store_id == store_id)):
-        p = db.session.get(Product, rule.product_id)
-        dest, source = db.session.get(Location, rule.shelf_id), db.session.get(Location, rule.source_id)
-        if p.archived or dest.archived or source.archived:
-            continue
-        current, available = quantity(store_id, p.id, dest.id), quantity(store_id, p.id, source.id)
-        gap = max(0, rule.target-current)
-        rows.append(dict(rule=rule, product=p, destination=dest, source=source, current=current,
-                         available=available, gap=gap, suggested=min(gap, available)))
-    return rows
+    """Shelf refill suggestions (see services/refills.py): what to move from where to each shelf, and how much."""
+    from .refills import suggestions
+    return suggestions(store_id)

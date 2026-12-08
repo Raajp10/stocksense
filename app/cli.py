@@ -139,7 +139,7 @@ def seed(app, reference=None):
         for movement in db.session.scalars(select(StockMovement).where(StockMovement.operation_id==result['operation_id'])):
             movement.created_at=moment
         db.session.commit()
-    db.session.add(ShelfRule(store_id=store.id,product_id=products[0].id,shelf_id=shelf.id,source_id=back.id,target=5))
+    db.session.add(ShelfRule(store_id=store.id,product_id=products[0].id,shelf_id=shelf.id,source_id=back.id,target=5,refill_at=3))
     # Fictional demo store's measured space (the backroom is left unset to show "Capacity not set").
     shelf.capacity_slots=20;fridge.capacity_slots=6
     for product,place,room in [(products[0],shelf,12),(products[0],back,24),(products[1],shelf,12),(products[2],shelf,10)]:

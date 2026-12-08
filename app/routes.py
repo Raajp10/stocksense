@@ -18,7 +18,7 @@ from .models import (User, Store, Product, Supplier, Location, StockBalance, Sto
     ShelfRule, PurchaseOrder, PurchaseOrderItem, StockCountRequest, Sale, DocumentImport, CountSession, CountSessionLine)
 from .services.common import DomainError, scoped, lock_store, whole, units, plural_unit
 from .services.inventory import execute, quantity, submit_count
-from .services.reorder import recommendations, shelf_refills
+from .services.reorder import recommendations
 from .services.orders import create_drafts, change_order
 from .services.scan import resolve
 from .services.media import save_image, remove_image
@@ -1003,45 +1003,139 @@ def suggest_location(kind,locs,balances):
     return str(best.id) if best else ""
 
 
-@inventory.route("/refills",methods=["GET","POST"])
+REFILL_FILTERS = ("q", "dest", "source", "status")
+
+
+def _refill_filters(values):
+    """Search and filters for the Refill shelves page, read from the URL or a submitted form."""
+    def num(name):
+        v = values.get(name, "")
+        return int(v) if v.isdigit() else None
+    status = values.get("status", "open")
+    return dict(q=values.get("q", "").strip()[:100], dest=num("dest"), source=num("source"),
+                status=status if status in ("open", "needs", "partial", "blocked", "all") else "open")
+
+
+def _back_to_refills(**extra):
+    """Back to Refill shelves with the same search and filters (and optionally a review to reopen)."""
+    f = _refill_filters(request.form)
+    args = {k: v for k, v in f.items() if v and not (k == "status" and v == "open")}
+    args.update({k: v for k, v in extra.items() if v})
+    return redirect(url_for("inventory.refills", **args))
+
+
+@inventory.route("/refills", methods=["GET", "POST"])
 @login_required
 def refills():
-    """Shelf refill suggestions; owners can also create shelf rules here."""
-    if request.method=="POST":
-        if current_user.role!="owner":
+    """Refill shelves: what to move, from where, and how much. Owners manage the rules in a drawer."""
+    from .services import refills as svc
+    if request.method == "POST":
+        if current_user.role != "owner":
             abort(403)
         try:
-            lock_store(current_user,True)
-            p=whole(request.form.get("product_id"),1)
-            shelf=whole(request.form.get("shelf_id"),1)
-            source=whole(request.form.get("source_id"),1)
-            scoped(Product,p,sid(),True)
-            dest=scoped(Location,shelf,sid(),True)
-            src=scoped(Location,source,sid(),True)
-            if shelf==source or dest.kind!="shelf" or src.kind!="backroom":
-                raise DomainError("Choose a sales shelf and a different backroom location.")
-            rule=db.session.scalar(select(ShelfRule).where(ShelfRule.store_id==sid(),ShelfRule.product_id==p,ShelfRule.shelf_id==shelf))
-            if not rule:
-                rule=ShelfRule(store_id=sid(),product_id=p,shelf_id=shelf,source_id=source,target=0)
-                db.session.add(rule)
-            rule.source_id,rule.target=source,whole(request.form.get("target"))
-            db.session.commit()
-            flash("Shelf target saved.","success")
-            return redirect(url_for("inventory.refills"))
-        except (DomainError,IntegrityError,OperationalError) as exc:
+            lock_store(current_user, True)
+            rule_id = request.form.get("rule_id", "")
+            values = dict(product_id=whole(request.form.get("product_id"), 1), shelf_id=whole(request.form.get("shelf_id"), 1),
+                          source_id=whole(request.form.get("source_id"), 1), target=whole(request.form.get("target"), 0, 100_000),
+                          refill_at=whole(request.form.get("refill_at"), 0, 100_000))
+            rule, created, merged = svc.save_rule(sid(), values, int(rule_id) if rule_id.isdigit() else None)
+            product, dest, source = (db.session.get(Product, rule.product_id), db.session.get(Location, rule.shelf_id),
+                                     db.session.get(Location, rule.source_id))
+            note = " (that product and shelf already had a rule, so it was updated)" if merged else ""
+            flash(f"Rule saved{note}: {svc.rule_sentence(rule, product, dest, source)} No stock was moved.", "success")
+        except (DomainError, IntegrityError, OperationalError) as exc:
             fail(exc)
-    return render_template("refills.html",refills=shelf_refills(sid()),products=rows(Product),locations=rows(Location))
+            return _back_to_refills(rules="open")
+        return _back_to_refills(rules="open")
+    f = _refill_filters(request.args)
+    every = svc.suggestions(sid(), include_paused=True)
+    active = [r for r in every if not r["rule"].paused]
+    shown = [r for r in active if svc.matches(r, f["q"], f["dest"], f["source"], f["status"])]
+    counts = {k: sum(1 for r in active if r["status"] == k) for k in ("needs", "partial", "blocked", "met")}
+    locs = rows(Location)
+    history_all = request.args.get("history") == "all"
+    data = {"review": request.args.get("review", ""), "openRules": request.args.get("rules") == "open", "rows": {}, "rules": {}}
+    for r in every:
+        p = r["product"]
+        data["rules"][r["rule"].id] = {"product": p.id, "shelf": r["destination"].id, "source": r["preferred"].id,
+                                       "target": r["target"], "refillAt": r["refill_at"]}
+        data["rows"][r["rule"].id] = {
+            "name": p.name, "one": p.unit, "many": plural_unit(p.unit, 2), "photo": url_for("catalog.photo", ident=p.id),
+            "dest": r["destination"].code, "current": r["current"], "target": r["target"], "capacity": r["capacity"],
+            "suggested": r["suggested"], "source": r["source"].id, "short": r["short_reason"],
+            "sources": [{"id": l.id, "code": l.code, "qty": q} for l, q in r["sources"]]}
+    return render_template("refills.html", data=data, refills=shown, rules=every, counts=counts, filters=f,
+        filtered=bool(f["q"] or f["dest"] or f["source"] or f["status"] != "open"),
+        destinations=svc.destinations(sid()), locations=locs, products=rows(Product),
+        recent=svc.recent(sid(), 100 if history_all else 5), history_all=history_all,
+        sentence=svc.rule_sentence, token=uuid4().hex, zone=db.session.get(Store, sid()).timezone)
+
+
+@inventory.post("/refills/move")
+@login_required
+def refill_move():
+    """Confirm a refill after physically moving the stock: rechecks stock and space, saves both sides together."""
+    from .services.locations import room_problem
+    rule_id = request.form.get("rule_id", "")
+    try:
+        rule = find(ShelfRule, whole(rule_id, 1))
+        product = find(Product, rule.product_id, True)
+        source = scoped(Location, whole(request.form.get("source_id"), 1), sid(), True)
+        dest = scoped(Location, rule.shelf_id, sid(), True)
+        qty = whole(request.form.get("quantity"), 1, 1_000_000)
+        if source.id == dest.id:
+            raise DomainError("Choose a source other than the shelf itself.")
+        if dest.status == "unavailable":
+            raise DomainError(f"{dest.code} is marked unavailable, so nothing can be moved there.")
+        if source.status == "unavailable":
+            raise DomainError(f"{source.code} is marked unavailable. Make it active on Stock locations first.")
+        _expected("expected_from", product.id, source.id)
+        _expected("expected_to", product.id, dest.id)
+        have = quantity(sid(), product.id, source.id)
+        if qty > have:
+            raise DomainError(f"Only {units(have, product.unit)} at {source.code} now, so {qty} can't be moved.")
+        problem = room_problem(sid(), product, dest.id, qty)
+        if problem:
+            raise DomainError(problem + " Lower the quantity.")
+        result = execute(current_user, "transfer", {"product_id": product.id, "quantity": qty, "location_id": source.id,
+            "destination_id": dest.id, "reason": f"Shelf refill (rule #{rule.id})"}, request.form.get("token"))
+        if result.get("duplicate"):
+            flash("Already saved; stock was not moved twice.", "info")
+        else:
+            now_dest, now_src = quantity(sid(), product.id, dest.id), quantity(sid(), product.id, source.id)
+            left = max(rule.target - now_dest, 0)
+            flash(f"Stock moved (transfer #{result['operation_id']}): {units(qty, product.unit)} of {product.name} "
+                  f"{source.code} → {dest.code}. {dest.code}: {now_dest} · {source.code}: {now_src}. "
+                  + (f"Still {units(left, product.unit)} below target. " if left else "Target reached. ")
+                  + f"Store total unchanged ({units(quantity(sid(), product.id), product.unit)}).", "success")
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        fail(exc)
+        return _back_to_refills(review=rule_id if rule_id.isdigit() else None)
+    return _back_to_refills()
+
+
+@inventory.post("/refills/<int:ident>/pause")
+@owner_required
+def pause_rule(ident):
+    """Owner: pause or resume a rule's suggestions. Never moves stock."""
+    lock_store(current_user, True)
+    rule = find(ShelfRule, ident)
+    rule.paused = not rule.paused
+    db.session.commit()
+    flash("Suggestions paused for this rule. Stock was not changed." if rule.paused
+          else "Suggestions resumed for this rule.", "success")
+    return _back_to_refills(rules="open")
 
 
 @inventory.post("/refills/<int:ident>/delete")
 @owner_required
 def delete_rule(ident):
-    """Owner: delete a shelf refill rule."""
-    lock_store(current_user,True)
-    db.session.delete(find(ShelfRule,ident))
+    """Owner: delete a refill rule. Stock and transfer history are kept."""
+    lock_store(current_user, True)
+    db.session.delete(find(ShelfRule, ident))
     db.session.commit()
-    flash("Shelf rule removed.","success")
-    return redirect(url_for("inventory.refills"))
+    flash("Refill rule deleted. Stock and past transfers are unchanged.", "success")
+    return _back_to_refills(rules="open")
 
 
 @inventory.route("/counts",methods=["GET","POST"])

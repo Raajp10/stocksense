@@ -1,2 +1,106 @@
-{# refills.html: Shelf refill suggestions and shelf rules. -#}
-{% extends 'base.html' %}{% block content %}<span class="eyebrow">Backroom → front shelf</span><h1>A fuller shelf, with what you have.</h1><p class="muted">Move existing units to where they’re needed. Total store stock stays the same.</p><section class="panel"><h2>Shelf refill suggestions</h2><p class="small muted">Suggestions are advisory. Shared backroom stock is rechecked when you confirm a move.</p><div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Shelf / target</th><th>Source / available</th><th>Suggested move</th><th>Remaining gap</th><th></th></tr></thead><tbody>{% for r in refills %}<tr><td>{{r.product.name}}</td><td>{{r.destination.code}} · {{r.current}} / {{r.rule.target}}</td><td>{{r.source.code}} · {{r.available}}</td><td>{{r.suggested|units(r.product.unit)}}</td><td>{{r.gap-r.suggested}}</td><td>{% if r.suggested %}<a href="{{url_for('inventory.action',kind='transfer',product_id=r.product.id,location_id=r.source.id,destination_id=r.destination.id,quantity=r.suggested)}}">Review move →</a>{% else %}{{'At target' if not r.gap else 'No source stock'}}{% endif %}{% if current_user.role=='owner' %}<form method="post" action="{{url_for('inventory.delete_rule',ident=r.rule.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-link">Remove rule</button></form>{% endif %}</td></tr>{% else %}<tr><td colspan="6">No shelf targets configured yet.</td></tr>{% endfor %}</tbody></table></div></section>{% if current_user.role=='owner' %}<section class="panel form-panel"><h2>Set a shelf target</h2><p class="small muted">Saving an existing product/shelf pair updates its target.</p><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><label>Product<select class="form-select" name="product_id" required>{% for p in products %}<option value="{{p.id}}" {{'selected' if request.form.get('product_id')==p.id|string}}>{{p.name}}</option>{% endfor %}</select></label>{% for k,label,kind in [('shelf_id','Sales shelf','shelf'),('source_id','Preferred backroom','backroom')] %}<label>{{label}}<select class="form-select" name="{{k}}" required>{% for l in locations if l.kind==kind %}<option value="{{l.id}}" {{'selected' if request.form.get(k)==l.id|string}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>{% endfor %}<label>Target quantity<input type="number" min="0" step="1" name="target" class="form-control" value="{{request.form.get('target',5)}}" required></label><button class="btn btn-primary">Save shelf target</button></form></section>{% endif %}{% endblock %}
+{# refills.html: Refill shelves - what to move, from where, and how much. Rules live in the "Manage refill rules" drawer. -#}
+{% extends 'base.html' %}
+{% block head %}<script defer src="{{url_for('static',filename='refills.js')}}"></script>{% endblock %}
+{% block content %}
+{% set owner=current_user.role=='owner' %}
+{% macro qty(n,p) %}{{n}} {{p.unit|plural_unit(n)}}{% endmacro %}
+{% macro keep() %}{% for k in ('q','dest','source','status') %}{% if filters[k] %}<input type="hidden" name="{{k}}" value="{{filters[k]}}">{% endif %}{% endfor %}{% endmacro %}
+<div class="loc-heading"><div><h1>Refill shelves</h1><p class="muted mb-0">Move available stock to shelves that need it.</p></div>
+  {% if owner %}<div class="loc-heading-actions"><button class="btn btn-outline-secondary" type="button" data-open-rules>Manage refill rules</button></div>{% endif %}</div>
+
+<form class="refill-filters" method="get" data-autosubmit>
+  <input class="form-control" type="search" name="q" value="{{filters.q}}" placeholder="Search product, SKU or barcode…" aria-label="Search product, SKU or barcode">
+  <label>Shelf<select class="form-select" name="dest"><option value="">All shelves</option>{% for l in destinations %}<option value="{{l.id}}" {{'selected' if filters.dest==l.id}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
+  <label>Source<select class="form-select" name="source"><option value="">All sources</option>{% for l in locations %}<option value="{{l.id}}" {{'selected' if filters.source==l.id}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
+  <label>Status<select class="form-select" name="status">{% for k,l in [('open','Needs attention'),('needs','Needs refill'),('partial','Partial refill'),('blocked','Blocked'),('all','All')] %}<option value="{{k}}" {{'selected' if filters.status==k}}>{{l}}{% if k in counts %} ({{counts[k]}}){% elif k=='open' %} ({{counts.needs+counts.partial+counts.blocked}}){% endif %}</option>{% endfor %}</select></label>
+  <button class="btn btn-outline-secondary" data-autosubmit-fallback>Apply</button>
+  {% if filtered %}<a class="btn btn-link" href="{{url_for('inventory.refills')}}">Clear filters</a>{% endif %}
+</form>
+
+<section class="refill-list" aria-label="Refill suggestions">
+{% for r in refills %}{% set p=r.product %}
+  <article class="refill-row is-{{r.status}}" id="refill-{{r.rule.id}}">
+    <div class="refill-product"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><div><a href="{{url_for('catalog.product_detail',ident=p.id)}}"><strong>{{p.name}}</strong></a><small class="muted">{{p.sku}}</small><span class="badge {{'warning' if r.status in ('partial','blocked') else 'danger-soft' if r.current==0 else 'soft'}}">{% if r.current==0 and r.status!='met' %}Empty shelf{% else %}{{r.status_label}}{% endif %}</span></div></div>
+    <div class="refill-cell"><span class="refill-label">Shelf</span><strong>{{r.destination.code}}</strong> · {{qty(r.current,p)}} now{% if r.suggested %} → <strong>{{r.current+r.suggested}} after refill</strong>{% endif %}
+      <small class="muted">Target: {{qty(r.target,p)}} · refill at {{r.refill_at}} or fewer{% if r.minimum is not none %} · minimum {{r.minimum}}{% endif %}</small>
+      {% if r.capacity is none %}<small class="muted">Capacity not configured—check shelf space</small>{% else %}<small class="muted">Space for {{r.capacity}} {{p.unit|plural_unit(r.capacity)}} · room for {{r.fits}} more</small>{% endif %}
+      {% if r.unsuitable %}<small class="loc-warn">{{r.unsuitable}}</small>{% endif %}</div>
+    <div class="refill-cell"><span class="refill-label">Source</span><strong>{{r.source.code}}</strong> · {{qty(r.available,p)}} available
+      {% if r.alternative %}<small class="muted">{{r.preferred.code}} (preferred) is empty, so {{r.source.code}} is offered instead.</small>{% endif %}
+      {% if r.shared %}<small class="muted">{{r.shared}}</small>{% endif %}</div>
+    <div class="refill-cell refill-move">
+      {% if r.status=='met' %}<span class="muted">At target</span>
+      {% elif r.blocked %}<strong class="loc-warn">{{r.blocked}}</strong>{% if r.blocked.startswith('No stock') %}{% if owner %}<a href="{{url_for('orders.reorder')}}">Review purchasing →</a>{% else %}<small class="muted">Tell the owner so it can be ordered.</small>{% endif %}{% endif %}
+      {% else %}<strong class="refill-amount">Move {{qty(r.suggested,p)}}</strong>
+        {% if r.short %}<small>Still {{qty(r.short,p)}} below target{% if r.short_reason %}: {{r.short_reason}}{% endif %}.</small>{% else %}<small class="muted">Target reached after refill</small>{% endif %}{% endif %}
+    </div>
+    <div class="refill-actions">
+      {% if r.suggested %}<a class="btn btn-primary btn-sm" href="{{url_for('inventory.action',kind='transfer',product_id=p.id,location_id=r.source.id,destination_id=r.destination.id,quantity=r.suggested)}}" data-review="{{r.rule.id}}">Review refill</a>{% endif %}
+      {% if owner %}<details class="loc-menu"><summary class="btn btn-sm btn-outline-secondary" aria-label="Rule options for {{p.name}} on {{r.destination.code}}">⋯</summary><div class="loc-menu-list">
+        <button type="button" data-edit-rule="{{r.rule.id}}">Edit rule</button>
+        <form method="post" action="{{url_for('inventory.pause_rule',ident=r.rule.id)}}">{{keep()}}<input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button>Pause suggestions</button></form>
+        <form method="post" action="{{url_for('inventory.delete_rule',ident=r.rule.id)}}" data-confirm="Delete the refill rule for {{p.name}} on {{r.destination.code}}? Suggestions stop. Stock and past transfers are not changed.">{{keep()}}<input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="danger">Delete rule</button></form>
+      </div></details>{% endif %}
+    </div>
+  </article>
+{% else %}
+  <div class="panel empty-state refill-empty">
+  {% if not rules %}<h2>Set up your first refill rule.</h2><p class="muted">Tell StockSense which shelf a product lives on, when to refill it and how full to make it.</p>{% if owner %}<button class="btn btn-primary" type="button" data-add-rule>+ Add rule</button>{% else %}<p class="muted mb-0">Ask the owner to add one.</p>{% endif %}
+  {% elif filtered %}<h2>No matching refills.</h2><a class="btn btn-outline-secondary" href="{{url_for('inventory.refills')}}">Clear filters</a>
+  {% else %}<h2>Your shelves are at their configured targets.</h2><p class="muted mb-0">Nothing needs moving right now.</p>{% endif %}
+  </div>
+{% endfor %}
+</section>
+
+<section class="refill-history">
+  <div class="section-heading"><h2>{{'All refills' if history_all else 'Recent refills'}}</h2>{% if recent and not history_all %}<a href="{{url_for('inventory.refills',history='all')}}">View all</a>{% elif history_all %}<a href="{{url_for('inventory.refills')}}">Show recent only</a>{% endif %}</div>
+  {% for h in recent %}<p class="refill-history-row"><strong>{{h.product.name}}</strong> · {{h.transfer.quantity|units(h.product.unit)}} · {{h.route}} · {{h.who}} · <span class="muted">{{h.at|localtime(zone)}} · transfer #{{h.transfer.operation_id}}</span></p>
+  {% else %}<p class="muted small mb-0">No refills recorded yet.</p>{% endfor %}
+</section>
+
+<dialog class="loc-dialog refill-dialog" id="review-dialog" aria-labelledby="review-title">
+  <form method="post" action="{{url_for('inventory.refill_move')}}">
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="token" value="{{token}}">
+    <input type="hidden" name="rule_id"><input type="hidden" name="expected_from"><input type="hidden" name="expected_to">{{keep()}}
+    <div class="refill-dialog-head"><img alt="" data-photo><div><h2 id="review-title"></h2><small class="muted" data-unit-note></small></div></div>
+    <p class="small muted" data-why></p>
+    <div class="loc-dialog-grid">
+      <label>From<select class="form-select" name="source_id" data-source></select></label>
+      <label>Quantity to move <span class="muted" data-unit></span><input class="form-control" type="number" name="quantity" min="1" step="1" required inputmode="numeric"></label>
+    </div>
+    <div class="loc-preview" aria-live="polite" data-preview></div>
+    <p class="small muted mb-2">Confirm after physically moving the products.</p>
+    <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-close>Cancel</button><button class="btn btn-primary" data-submit>Confirm stock moved</button></div>
+  </form>
+</dialog>
+
+{% if owner %}<dialog class="loc-dialog refill-dialog rules-drawer" id="rules-dialog" aria-labelledby="rules-title">
+  <div data-rules-list>
+    <div class="refill-dialog-top"><h2 id="rules-title">Refill rules</h2><button class="btn btn-primary btn-sm" type="button" data-add-rule>+ Add rule</button></div>
+    <p class="small muted">Rules only create suggestions. Saving, pausing or deleting a rule never moves stock.</p>
+    {% for r in rules %}<div class="rule-row{{' is-paused' if r.rule.paused}}"><p class="mb-1">{{sentence(r.rule,r.product,r.destination,r.preferred)}}</p>
+      <div class="button-row"><span class="badge {{'soft' if not r.rule.paused else 'warning'}}">{{'Paused' if r.rule.paused else 'Active'}}</span>
+        <button class="btn btn-sm btn-link" type="button" data-edit-rule="{{r.rule.id}}">Edit</button>
+        <form method="post" action="{{url_for('inventory.pause_rule',ident=r.rule.id)}}">{{keep()}}<input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-link">{{'Resume' if r.rule.paused else 'Pause'}}</button></form>
+        <form method="post" action="{{url_for('inventory.delete_rule',ident=r.rule.id)}}" data-confirm="Delete this rule? Suggestions stop. Stock and past transfers are not changed.">{{keep()}}<input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-sm btn-link text-danger">Delete</button></form></div></div>
+    {% else %}<p class="muted">No rules yet.</p>{% endfor %}
+    <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-close>Close</button></div>
+  </div>
+  <form method="post" action="{{url_for('inventory.refills')}}" data-rule-form hidden>
+    <input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="rule_id">{{keep()}}
+    <h2 data-rule-title>Add rule</h2>
+    <label>Find a product<input class="form-control" type="search" data-product-filter placeholder="Type a name or SKU" autocomplete="off"></label>
+    <div class="rule-product"><img alt="" data-rule-photo><label>Product<select class="form-select" name="product_id" required>{% for p in products %}<option value="{{p.id}}" data-unit="{{p.unit|plural_unit(2)}}" data-photo="{{url_for('catalog.photo',ident=p.id)}}">{{p.name}} · {{p.sku}} · {{p.unit|plural_unit(2)}}</option>{% endfor %}</select></label></div>
+    <div class="loc-dialog-grid">
+      <label>Shelf to refill<select class="form-select" name="shelf_id" required>{% for l in destinations %}<option value="{{l.id}}">{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
+      {% set first_back=(locations|selectattr('kind','equalto','backroom')|first) %}<label>Preferred source<select class="form-select" name="source_id" required>{% for l in locations %}<option value="{{l.id}}" {{'selected' if first_back and l.id==first_back.id}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
+      <label>Refill when it reaches <span class="muted" data-rule-unit></span><input class="form-control" type="number" name="refill_at" min="0" step="1" required inputmode="numeric"><small class="muted">…or fewer on the shelf.</small></label>
+      <label>Target quantity <span class="muted" data-rule-unit></span><input class="form-control" type="number" name="target" min="1" step="1" required inputmode="numeric"><small class="muted">How full to make it.</small></label>
+    </div>
+    <p class="small muted" data-rule-sentence></p>
+    <p class="small muted">If the preferred source is empty, other places with stock are offered automatically. Saving a rule does not move any stock.</p>
+    <div class="loc-dialog-actions"><button class="btn btn-outline-secondary" type="button" data-back-to-rules>Back</button><button class="btn btn-primary">Save rule</button></div>
+  </form>
+</dialog>{% endif %}
+<script type="application/json" id="refill-data">{{data|tojson}}</script>
+{% endblock %}

@@ -235,6 +235,9 @@ class ShelfRule(Scoped, db.Model):
     shelf_id = db.Column(db.Integer, nullable=False)
     source_id = db.Column(db.Integer, nullable=False)
     target = db.Column(db.Integer, nullable=False)
+    # Suggest a refill when the shelf has this many or fewer. None (older rules) = whenever below target.
+    refill_at = db.Column(db.Integer, nullable=True)
+    paused = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     __table_args__ = (
         UniqueConstraint("store_id", "product_id", "shelf_id"), CheckConstraint("target >= 0 AND shelf_id != source_id"),
         ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
