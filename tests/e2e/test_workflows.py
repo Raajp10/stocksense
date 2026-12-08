@@ -33,7 +33,7 @@ def login(page,url,staff=False):
     page.get_by_label('Email address').fill('staff@test.test' if staff else 'owner@test.test')
     page.get_by_label('Password',exact=True).fill('test-password')
     page.get_by_role('button',name='Sign in',exact=False).click()
-    expect(page.get_by_role('heading',name='Good stock. Better days.')).to_be_visible()
+    expect(page.get_by_role('heading',name='Store overview')).to_be_visible()
     # Chart.js loads with `defer`; wait for it instead of racing it on a busy machine.
     page.wait_for_function("window.Chart && !!Chart.getChart(document.getElementById('sales-chart'))",timeout=15000)
 

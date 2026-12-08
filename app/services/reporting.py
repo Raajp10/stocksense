@@ -10,6 +10,17 @@ from .inventory import quantity
 from .common import DomainError
 
 
+def range_label(start, end):
+    """Short date range such as 'Nov 9 – Dec 8, 2026' (year shown once when both dates share it)."""
+    def md(d):
+        return f"{d:%b} {d.day}"
+    if start == end:
+        return f"{md(start)}, {start.year}"
+    if start.year == end.year:
+        return f"{md(start)} – {md(end)}, {end.year}"
+    return f"{md(start)}, {start.year} – {md(end)}, {end.year}"
+
+
 def report(store_id, start=None, end=None):
     """Build all dashboard numbers for a date range (default: last 30 days, max 367 days)."""
     store = db.session.get(Store, store_id)
@@ -50,7 +61,7 @@ def report(store_id, start=None, end=None):
     attention = sorted((r for r in recs if r["stock"] == 0 or r["low"] or r["risk"]),
                        key=lambda r: (r["days_remaining"] if r["days_remaining"] is not None else (0 if r["stock"] == 0 else 999), r["product"].name))
     money = money_insights(sales, by_id, recs)
-    return dict(money=money, start=start, end=end, timezone=store.timezone, sales=sales, products=by_id,
+    return dict(money=money, start=start, end=end, range_label=range_label(start, end), quick_ranges=[(label, (today-timedelta(days=n)).isoformat(), today.isoformat()) for label, n in (("Last 7 days", 6), ("Last 30 days", 29), ("Last 90 days", 89))], timezone=store.timezone, sales=sales, products=by_id,
         waste=waste, waste_units=sum(w[1] for w in waste), waste_cost=sum(w[2] for w in waste), attention=attention,
         revenue=sum(s.quantity*s.price_cents for s in sales), units=sum(s.quantity for s in sales),
         stock_value=sum(quantity(store_id,p.id)*p.cost_cents for p in products),
