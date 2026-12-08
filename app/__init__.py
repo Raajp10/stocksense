@@ -130,6 +130,18 @@ def create_app(config=None):
         local = value.replace(tzinfo=tz.utc).astimezone(ZoneInfo(zone))
         return local.strftime('%b %d, ') + local.strftime('%I:%M %p').lstrip('0')
 
+    @app.template_filter("units")
+    def units_filter(count, unit):
+        """Jinja filter: {{ 97|units('carton') }} -> '97 cartons', {{ 1|units('box') }} -> '1 box'."""
+        from .services.common import units
+        return units(count, unit)
+
+    @app.template_filter("plural_unit")
+    def plural_unit_filter(unit, count):
+        """Jinja filter: unit word only, agreeing with the count ({{ 'carton'|plural_unit(97) }} -> 'cartons')."""
+        from .services.common import plural_unit
+        return plural_unit(unit, count)
+
     @app.template_filter("money")
     def money(cents):
         """Jinja filter: integer cents -> '$1,234.56'. Money is always stored as whole cents."""

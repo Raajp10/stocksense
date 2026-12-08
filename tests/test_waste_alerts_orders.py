@@ -71,7 +71,8 @@ def test_sidebar_badge_counts_low_stock(signed_in):
     product, _ = stocked(None)
     product.reorder_level = 10_000; db.session.commit()
     page = signed_in.get('/products').data
-    assert b'nav-badge' in page and b'products low on stock' in page
+    assert b'nav-badge' in page and b'> product low on stock' in page  # one product: singular wording
+    assert b'title="1 product at or below reorder level"' in page
 
 
 def test_purchase_order_pdf_and_email(signed_in):

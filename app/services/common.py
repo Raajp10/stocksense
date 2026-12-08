@@ -41,3 +41,28 @@ def whole(value, minimum=0, maximum=1_000_000_000):
     if not text.isascii() or not text.isdigit() or not minimum <= int(text) <= maximum:
         raise DomainError(f"Enter a whole number between {minimum:,} and {maximum:,}.")
     return int(text)
+
+
+# Abbreviations and words that never take a plural "s" ("12 kg", "3 dozen").
+_UNCOUNTED = {"kg", "g", "mg", "lb", "lbs", "oz", "l", "ml", "cl", "dozen", "each", "ea", "pcs"}
+
+
+def plural_unit(unit, count):
+    """Unit word that agrees with the count: 1 carton, 97 cartons, 4 boxes, 2 kg."""
+    unit = (unit or "unit").strip()
+    try:
+        count = abs(float(str(count).strip()))  # bill lines carry quantities as text ("1")
+    except ValueError:
+        return unit
+    if count == 1 or not unit or unit.lower() in _UNCOUNTED or not unit[-1].isalpha() or unit.lower().endswith("s"):
+        return unit
+    if unit.lower().endswith(("x", "ch", "sh")):
+        return unit + "es"
+    if unit.lower().endswith("y") and unit[-2:-1].lower() not in "aeiou":
+        return unit[:-1] + "ies"
+    return unit + "s"
+
+
+def units(count, unit):
+    """'97 cartons', '1 carton'."""
+    return f"{count} {plural_unit(unit, count)}"

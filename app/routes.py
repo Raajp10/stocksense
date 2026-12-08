@@ -16,7 +16,7 @@ import qrcode
 from .extensions import db
 from .models import (User, Store, Product, Supplier, Location, StockBalance, StockMovement,
     ShelfRule, PurchaseOrder, PurchaseOrderItem, StockCountRequest, Sale, DocumentImport, CountSession, CountSessionLine)
-from .services.common import DomainError, scoped, lock_store, whole
+from .services.common import DomainError, scoped, lock_store, whole, units
 from .services.inventory import execute, quantity, submit_count
 from .services.reorder import recommendations, shelf_refills
 from .services.orders import create_drafts, change_order
@@ -648,7 +648,7 @@ def action(kind):
                     raise DomainError("Choose different source and destination locations.")
             if request.form.get("confirm")=="yes":
                 result=execute(current_user,kind,payload,request.form.get("token"))
-                flash(("Already recorded; stock was not changed again." if result["duplicate"] else "Inventory saved.")+f" Current product total: {quantity(sid(),product.id)} {product.unit}.","success")
+                flash(("Already recorded; stock was not changed again." if result["duplicate"] else "Inventory saved.")+f" Current product total: {units(quantity(sid(),product.id),product.unit)}.","success")
                 return redirect(url_for("catalog.product_detail",ident=product.id))
             changes=[(loc,before,before+(-payload["quantity"] if kind in ("sale","transfer","waste") else payload["quantity"]))]
             if kind=="transfer":

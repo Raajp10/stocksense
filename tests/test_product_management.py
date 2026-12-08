@@ -168,3 +168,9 @@ def test_staff_cannot_use_owner_product_tools(client):
     for path in ['/categories', '/products/barcode-lookup?code=1']:
         assert client.get(path).status_code == 403
     assert client.post('/products/1/remove', data={'confirm': 'yes'}).status_code == 403
+
+
+def test_unit_words_agree_with_counts():
+    from app.services.common import units
+    assert [units(97, 'unit'), units(1, 'unit'), units('1', 'carton'), units(4, 'box'), units(2, 'kg'), units(5, 'battery')] == \
+        ['97 units', '1 unit', '1 carton', '4 boxes', '2 kg', '5 batteries']

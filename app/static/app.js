@@ -153,3 +153,9 @@ document.querySelectorAll('select[data-choice-new]').forEach(select=>{
   first.required=on;if(on&&document.activeElement===select)first.focus();};
  select.addEventListener('change',sync);sync();
 });
+
+// Remove product: the red button stays disabled until "Yes, remove …" is ticked.
+document.querySelectorAll('[data-remove-submit]').forEach(button=>{
+ const box=button.form.querySelector('input[name="confirm"]');if(!box)return;
+ const sync=()=>{button.disabled=!box.checked;};box.addEventListener('change',sync);sync();
+});
