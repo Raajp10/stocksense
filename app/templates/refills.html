@@ -9,7 +9,7 @@
   {% if owner %}<div class="loc-heading-actions"><button class="btn btn-outline-secondary" type="button" data-open-rules>Manage refill rules</button></div>{% endif %}</div>
 
 <form class="refill-filters" method="get" data-autosubmit>
-  <input class="form-control" type="search" name="q" value="{{filters.q}}" placeholder="Search product, SKU or barcode…" aria-label="Search product, SKU or barcode">
+  <label class="refill-search">Search<input class="form-control" type="search" name="q" value="{{filters.q}}" placeholder="Product, SKU or barcode…"></label>
   <label>Shelf<select class="form-select" name="dest"><option value="">All shelves</option>{% for l in destinations %}<option value="{{l.id}}" {{'selected' if filters.dest==l.id}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
   <label>Source<select class="form-select" name="source"><option value="">All sources</option>{% for l in locations %}<option value="{{l.id}}" {{'selected' if filters.source==l.id}}>{{l.code}} · {{l.name}}</option>{% endfor %}</select></label>
   <label>Status<select class="form-select" name="status">{% for k,l in [('open','Needs attention'),('needs','Needs refill'),('partial','Partial refill'),('blocked','Blocked'),('all','All')] %}<option value="{{k}}" {{'selected' if filters.status==k}}>{{l}}{% if k in counts %} ({{counts[k]}}){% elif k=='open' %} ({{counts.needs+counts.partial+counts.blocked}}){% endif %}</option>{% endfor %}</select></label>

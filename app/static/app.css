@@ -276,7 +276,7 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 .btn-primary{--bs-btn-disabled-bg:var(--green);--bs-btn-disabled-border-color:var(--green);--bs-btn-active-bg:var(--green-deep);--bs-btn-active-border-color:var(--green-deep)}
 /* ---- Refill shelves ---- */
 .refill-filters{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:16px 0}
-.refill-filters input[type=search]{flex:1 1 260px;max-width:420px}
+.refill-filters input[type=search]{width:100%}
 .refill-filters label{display:flex;flex-direction:column;font-size:13px;font-weight:500;gap:3px}
 .refill-filters .form-select{min-width:150px}
 .refill-list{display:grid;gap:10px;margin-bottom:22px}
@@ -303,3 +303,4 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 @media(max-width:600px){.refill-row{grid-template-columns:1fr}}
 .refill-filters .form-control,.refill-filters .form-select{height:42px}
 .refill-dialog{width:min(560px,calc(100vw - 32px))}.rules-drawer{width:min(560px,100vw)}
+.refill-filters .refill-search{flex:1 1 260px;max-width:420px}.refill-filters label .form-control,.refill-filters label .form-select{margin:0}
