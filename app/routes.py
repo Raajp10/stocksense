@@ -340,8 +340,10 @@ def product_detail(ident):
         Location, Location.id == StockMovement.location_id).join(User, User.id == StockMovement.actor_id).where(
         StockMovement.store_id == sid(), StockMovement.product_id == ident).order_by(StockMovement.id.desc()).limit(100)).all()
     has_history = bool(history) or bool(db.session.scalar(select(PurchaseOrderItem.id).where(PurchaseOrderItem.product_id == ident).limit(1)))
+    from .services.stocktakes import last_checks
     return render_template("product_detail.html", product=product, balances=balances, total=quantity(sid(),ident), history=history,
-                           has_history=has_history, remove_token=uuid4().hex)
+                           has_history=has_history, remove_token=uuid4().hex, checks=last_checks(sid(), product_id=ident),
+                           people={u.id: u.name for u in rows(User, False)})
 
 
 @catalog.post("/products/<int:ident>/photo")
@@ -622,7 +624,8 @@ def locations():
     data["space"] = {f"{p}:{l}": c for (p, l), c in space.items()}
     archived = db.session.scalar(select(func.count()).select_from(Location).where(Location.store_id == sid(),
                                                                                   Location.archived.is_(True)))
-    return render_template("locations.html", loc_groups=groups, picked=picked, term=term, data=data,
+    from .services.stocktakes import location_checks
+    return render_template("locations.html", loc_groups=groups, picked=picked, term=term, data=data, review_checks=location_checks(sid()),
                            all_products=rows(Product), token=uuid4().hex, place_types=svc.PLACE_TYPES,
                            statuses=svc.STATUSES, archived_count=archived)
 

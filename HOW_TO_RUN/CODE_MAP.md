@@ -46,7 +46,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `models.py` | All database tables (Store, User, Supplier, Product, Location, StockBalance, StockMovement, Sale, PurchaseOrder, CountSession …) | |
 | `routes.py` | Login, dashboard, products, scan, sales/receipts/transfers, refills, counts, reorder, orders, CSV exports, owner settings | `/login`, `/`, `/products`, `/scan`, `/inventory/<kind>`, `/refills`, `/reorder`, `/orders`, `/exports/*.csv`, `/manage/*` |
 | `documents.py` | Receive deliveries: bills, receipts, PDFs and emails | `/imports` |
-| `reviews.py` | Stock reviews (stocktakes) | `/stocktakes` |
+| `reviews.py` | Stock reviews: Active / History & reports / New review tabs, counting, difference review, CSV and PDF reports, location schedule | `/stocktakes`, `/stocktakes/<id>`, `/stocktakes/<id>/export.csv`, `/stocktakes/<id>/report.pdf` |
 | `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
 | `sales_import.py` | Sales history (totals, by product, each sale) and till-report import: upload, preview, record | `/sales`, `/sales/import` |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
@@ -70,7 +70,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |
 | `scan.py` | QR payload, SKU or package **barcode** → product; barcode check-digit validation |
 | `media.py` | Safe photo upload (type, size and pixel limits; resize; JPEG) |
-| `stocktakes.py` | Count sheets: create, count (blind), submit, approve all at once, recount, reject, cancel |
+| `stocktakes.py` | Count sheets: scope (stocked/assigned or every pair), per-row count cutoff, skip, found products, selected corrections applied once, row recounts, finish, cancel; count-time policy (later movements kept, movements while counting → recount); last counted / last full count |
 | `document_reader.py` | Bytes (PDF, image, CSV, email, HTML, text) → text → supplier details + item lines |
 | `local_ocr.py` | Local OCR: PP-OCRv6 small (main) and PP-OCRv4 (fallback) via RapidOCR ONNX on the CPU; rebuilds invoice tables from text positions |
 | `document_checks.py` | Exact money checks: qty × cost = line total; items + tax + shipping − discount = total |
@@ -98,6 +98,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 |---|---|
 | `tests/conftest.py` | Fixtures: migrated temporary database, two stores, owner/staff users, sample stock |
 | `test_domain.py` | Reorder maths, atomic moves, idempotency, concurrency, rollback, counts |
+| `test_stock_reviews.py` | Stock reviews: blank vs counted zero, blind counts, one correction per approval, later sales kept, recount history, cancel, partial vs full location, reports |
 | `test_reorder_assistant.py` | Proposal baseline (22), demand/data-quality flags, eligible stock, incoming, cases/minimums, cost unavailable, page filters, drafts, approval, partial receiving, exports |
 | `test_http.py` | Login, roles, store isolation, CSRF, pages, exports |
 | `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |

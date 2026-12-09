@@ -1,13 +1,109 @@
-{# stocktake_detail.html: One stock review sheet: count entry, variance review, approve/recount. -#}
-{% extends 'base.html' %}{% block content %}
-<a class="back-link" href="{{url_for('reviews.list_reviews')}}">← Stock reviews</a><div class="page-heading"><div><span class="eyebrow">Stock review #{{sheet.id}} · {{sheet.display_status}}</span><h1>{{sheet.title}}</h1><p class="muted">{{sheet.reason}}</p></div><div class="button-row"><a class="btn btn-outline-secondary" href="{{url_for('reviews.export',ident=sheet.id)}}">Export sheet CSV</a><button type="button" class="btn btn-outline-secondary no-print" data-print>Print sheet</button></div></div>
-<div class="review-summary"><span><strong>Assigned</strong>{{users[sheet.assignee_id].name if sheet.assignee_id else 'Any team member'}}</span><span><strong>Due</strong>{{sheet.due_date or 'No due date'}}</span><span><strong>Rows</strong>{{sheet.lines|length}} product/location pairs</span><span><strong>State</strong>{{'Owner review needed' if sheet.status=='submitted' else sheet.display_status}}</span></div>
-{% if sheet.status=='counting' %}<div class="note mb-4"><strong>Count what is physically there.</strong> Enter zero only when you found no units. Save progress if you need a break, then submit every row together. Inventory stays unchanged until the owner approves.{% if not show_expected %} Expected quantities are hidden so you can count independently.{% endif %}</div>{% endif %}
-{% if stale and sheet.status=='counting' and untouched %}<section class="panel note"><strong>Stock moved since this sheet was requested.</strong><p>Start a fresh counting window, then count the physical units. Avoid moving stock at these locations until the sheet is reviewed.</p><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><button class="btn btn-primary" name="action" value="start">Start with current stock baseline</button></form></section>{% endif %}
-{% if stale and sheet.status=='submitted' and current_user.role=='owner' %}<div class="alert alert-warning"><strong>Some stock moved after this sheet was requested.</strong> The affected rows are marked below. Request a recount before approval; current stock will not be overwritten by old observations.</div>{% endif %}
-<form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}">
-{% for location_id,lines in sheet.lines|sort(attribute='location_id')|groupby('location_id') %}<section class="panel count-location"><div class="section-heading"><div><span class="eyebrow">{{locations[location_id].kind|upper}}</span><h2>{{locations[location_id].code}} · {{locations[location_id].name}}</h2></div><span class="badge soft">{{lines|length}} items</span></div><div class="table-responsive"><table class="table count-sheet-table"><thead><tr><th>Product</th><th>Category / unit</th>{% if show_expected %}<th>Expected baseline</th>{% endif %}<th>Physical count</th>{% if show_expected and sheet.status!='counting' %}<th>Variance</th><th>Current stock</th>{% endif %}<th>Notes / explanation</th></tr></thead><tbody>{% for line in lines %}{% set p=products[line.product_id] %}<tr class="{{'stale-row' if show_expected and state[line.id].stale and sheet.status=='submitted'}}"><td><div class="product-cell"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt=""><span><strong>{{p.name}}</strong><small>{{p.sku}}</small></span></div></td><td>{{p.category}}<small>{{p.unit}}</small></td>{% if show_expected %}<td>{{line.expected_quantity}}{% if state[line.id].stale and sheet.status=='submitted' %}<small class="text-warning-emphasis">Stock moved · recount needed</small>{% endif %}</td>{% endif %}<td>{% if sheet.status=='counting' %}<label class="visually-hidden" for="count-{{line.id}}">Count {{p.name}} at {{locations[location_id].code}}</label><input id="count-{{line.id}}" class="form-control short-input" name="count_{{line.id}}" type="number" min="0" step="1" value="{{request.form.get('count_'~line.id,line.counted_quantity if line.counted_quantity is not none else '')}}" inputmode="numeric">{% else %}<strong>{{line.counted_quantity if line.counted_quantity is not none else 'Not counted'}}</strong>{% endif %}</td>{% if show_expected and sheet.status!='counting' %}<td class="{{'text-warning-emphasis' if state[line.id].variance else 'positive'}}">{{'+' if state[line.id].variance is not none and state[line.id].variance>0 else ''}}{{state[line.id].variance if state[line.id].variance is not none else '—'}}</td><td>{{state[line.id].current}}</td>{% endif %}<td>{% if sheet.status=='counting' %}<input class="form-control" name="note_{{line.id}}" maxlength="250" aria-label="Note for {{p.name}} at {{locations[location_id].code}}" value="{{request.form.get('note_'~line.id,line.note)}}" placeholder="Damage, opened box, missing label…">{% else %}{{line.note or '—'}}{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>{% endfor %}
-{% if sheet.status=='counting' %}<div class="sticky-actions no-print"><span>Save a draft anytime. Submitting requires a physical count for every row.</span><div class="button-row"><button class="btn btn-outline-secondary" name="action" value="save">Save counting progress</button><button class="btn btn-primary" name="action" value="submit">Submit all counts for review →</button></div></div>{% endif %}</form>
-{% if sheet.status=='submitted' and current_user.role=='owner' %}<div class="detail-grid no-print"><section class="panel"><span class="eyebrow">Reconcile the complete sheet</span><h2>Approve reviewed counts</h2><p class="muted">All location corrections commit together with an audit trail. A stale or invalid row prevents the whole approval.</p><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><input type="hidden" name="token" value="{{token}}"><input type="hidden" name="action" value="approve"><label class="check"><input type="checkbox" name="confirmed" value="yes" required {{'disabled' if stale}}> I reviewed the differences and the physical-count explanations.</label><button class="btn btn-primary mt-3" {{'disabled' if stale}}>{{'Recount required before approval' if stale else 'Approve all location counts'}}</button></form></section><section class="panel"><span class="eyebrow">Ask the team to look again</span><h2>Request a recount or reject</h2><p class="muted">A recount refreshes expected balances, clears physical-entry fields and keeps the previous observations in the activity record.</p><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><label>Review / recount reason<input class="form-control" name="review_reason" maxlength="250" required></label><div class="button-row"><button class="btn btn-outline-secondary" name="action" value="recount">Request a fresh manual count</button><button class="btn btn-outline-danger" name="action" value="reject">Reject review</button></div></form></section></div>{% endif %}
-{% if sheet.status=='counting' and current_user.role=='owner' %}<details class="panel no-print"><summary>Cancel an unneeded count request</summary><p class="small muted mt-3">Close this request without changing any inventory. Saved observations remain in its record.</p><form method="post"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><label>Cancellation reason<input class="form-control" name="review_reason" maxlength="250" required></label><button class="btn btn-outline-danger" name="action" value="cancel">Cancel review without stock changes</button></form></details>{% endif %}<section class="panel"><h2>Review activity</h2>{% for e in sheet.events|reverse %}<details class="activity-event"><summary>{{e.action}} · {{e.actor}} <span class="muted small">{{e.at}} UTC</span></summary><p>{{e.get('detail','')}}</p>{% if e.get('observations') %}<div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Location</th><th>Physical observation</th>{% if show_expected %}<th>Expected then</th>{% endif %}</tr></thead><tbody>{% for o in e.observations %}<tr><td>{{products[o.product_id].name}}</td><td>{{locations[o.location_id].code}}</td><td>{{o.count}}</td>{% if show_expected %}<td>{{o.expected}}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>{% endif %}</details>{% endfor %}</section>
+{# stocktake_detail.html: one stock review - counting screen, difference review (owner) and report. -#}
+{% extends 'base.html' %}
+{% block head %}<script defer src="{{url_for('static',filename='stocktakes.js')}}"></script>{% endblock %}
+{% block content %}
+{% set owner=current_user.role=='owner' %}{% set counting=sheet.status=='counting' %}{% set reviewing=sheet.status=='submitted' and owner %}
+{% set finished=sheet.status in ('approved','rejected') %}{% set done=sheet.progress %}
+{% macro when(v) %}{{v|localtime if v else '—'}}{% endmacro %}
+{% macro qty(n,p) %}{{n}} {{p.unit|plural_unit(n)}}{% endmacro %}
+{% macro signed(n,p) %}{{'+' if n>0 else '−' if n<0 else ''}}{{n|abs}} {{p.unit|plural_unit(n|abs)}}{% endmacro %}
+{% macro rowstatus(l) %}{{ {'open':'Not counted','recount':'Recount requested','counted':'Counted','skipped':'Skipped','adjusted':'Corrected','matched':'Matched','unchanged':'Left unchanged'}[l.row_status] }}{% endmacro %}
+<a class="back-link" href="{{url_for('reviews.list_reviews',tab='history' if finished else 'active')}}">← Stock reviews</a>
+<div class="loc-heading"><div><span class="eyebrow">Review #{{sheet.id}} · {{sheet.display_status}}</span><h1>{{sheet.title}}</h1>{% if sheet.reason %}<p class="muted mb-0">{{sheet.reason}}</p>{% endif %}</div>
+  <div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('reviews.export',ident=sheet.id)}}">{{'Report CSV' if finished else 'Count sheet CSV'}}</a><a class="btn btn-outline-secondary" href="{{url_for('reviews.report_pdf',ident=sheet.id)}}">{{'Report PDF' if finished else 'Draft PDF'}}</a><button type="button" class="btn btn-outline-secondary no-print" data-print>Print sheet</button></div></div>
+
+<dl class="review-facts">
+  <div><dt>Progress</dt><dd>{{done[0]}} of {{done[1]}} positions counted</dd></div>
+  <div><dt>Counter</dt><dd>{{users[sheet.assignee_id].name if sheet.assignee_id else 'Any team member'}}{{' · blind count' if sheet.blind}}</dd></div>
+  <div><dt>Due</dt><dd>{{sheet.due_date.strftime('%b %d, %Y') if sheet.due_date else 'No due date'}}</dd></div>
+  <div><dt>Created</dt><dd>{{when(sheet.created_at)}} · {{users[sheet.created_by].name if sheet.created_by in users else ''}}</dd></div>
+  <div><dt>Scope</dt><dd>{{ {'stocked':'Assigned or stocked products','all':'Every selected product at every location','selected':'Selected products and locations'}[sheet.scope] }}</dd></div>
+  {% if sheet.reviewed_at %}<div><dt>{{'Cancelled' if sheet.status=='rejected' else 'Reviewed'}}</dt><dd>{{when(sheet.reviewed_at)}} · {{users[sheet.reviewed_by].name if sheet.reviewed_by in users else ''}}</dd></div>{% endif %}
+</dl>
+{% if sheet.status!='approved' and sheet.status!='rejected' %}<p class="note small">Nothing here changes stock until an owner approves a correction.</p>{% endif %}
+
+{# ---------- Counting ---------- #}
+{% if counting %}
+{% if stale and untouched and owner %}<section class="panel note"><strong>Stock moved since this sheet was created.</strong> Refresh the expected quantities when counting actually starts.
+  <form method="post" class="mt-2"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><button class="btn btn-outline-secondary btn-sm" name="action" value="start">Start counting from current stock</button></form></section>{% endif %}
+<div class="count-find no-print"><label>Find a row<input class="form-control" type="search" data-count-find placeholder="Scan or type SKU or barcode, then Enter" aria-label="Find a count row by scanning"></label><small class="muted" data-count-find-result>Scanning only finds the row; it never adds to the count.</small></div>
+<form method="post" data-count-form><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}">
+{% for location_id,lines in shown|groupby('location_id') %}{% set loc=locations[location_id] %}
+<section class="panel count-location"><div class="section-heading"><h2>{{loc.code}} · {{loc.name}}</h2><span class="badge soft">{{lines|length}} position{{'s' if lines|length!=1}}</span></div>
+{% for l in lines %}{% set p=products[l.product_id] %}
+  <div class="count-row is-{{l.row_status}}" id="row-{{l.id}}" data-count-row data-codes="{{p.sku|lower}} {{(p.barcode or '')|lower}} {{p.qr_payload|lower}}">
+    <div class="refill-product"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><div><strong>{{p.name}}</strong><small class="muted">{{p.sku}} · {{loc.code}} · counted in {{p.unit|plural_unit(2)}}</small><span class="badge soft" data-row-status>{{rowstatus(l)}}</span></div></div>
+    {% if show_expected %}<div class="refill-cell"><span class="refill-label">Expected</span>{{qty(l.expected_quantity,p)}}</div>{% endif %}
+    <div class="refill-cell"><label class="refill-label" for="count-{{l.id}}">Physical count</label>
+      <div class="d-flex gap-2"><input id="count-{{l.id}}" class="form-control short-input" name="count_{{l.id}}" type="number" min="0" step="1" inputmode="numeric" value="{{request.form.get('count_'~l.id, l.counted_quantity if l.counted_quantity is not none and l.row_status=='counted' else '')}}" placeholder="Not counted" aria-label="Count {{p.name}} at {{loc.code}}">
+      <button type="button" class="btn btn-sm btn-outline-secondary" data-zero="count-{{l.id}}">Counted zero</button></div></div>
+    <div class="refill-cell"><label class="refill-label" for="note-{{l.id}}">Note</label><input id="note-{{l.id}}" class="form-control" name="note_{{l.id}}" maxlength="250" value="{{request.form.get('note_'~l.id,l.note)}}" placeholder="Opened box, damage, label missing…">
+      <details class="mt-1" {{'open' if l.row_status=='skipped'}}><summary class="small">Can’t count this?</summary><label class="check small"><input type="checkbox" name="skip_{{l.id}}" value="yes" {{'checked' if l.row_status=='skipped'}}> Skip it</label><input class="form-control form-control-sm" name="skip_reason_{{l.id}}" maxlength="250" value="{{l.skip_reason}}" placeholder="Why (e.g. shelf blocked)" aria-label="Why {{p.name}} at {{loc.code}} was skipped"></details></div>
+  </div>
+{% endfor %}</section>
+{% endfor %}
+<div class="reorder-summary no-print"><span class="muted">Blank = not counted. Submitting needs every row counted or skipped.</span><button class="btn btn-outline-secondary" name="action" value="save">Save progress</button><button class="btn btn-primary" name="action" value="submit">Submit for review</button></div>
+</form>
+<details class="panel no-print"><summary>Found a product that isn’t on this sheet?</summary>
+  <form method="post" class="d-flex flex-wrap gap-2 align-items-end mt-2"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}">
+    <label>Product<select class="form-select" name="found_product_id" required><option value="">Choose…</option>{% for p in all_products %}<option value="{{p.id}}">{{p.name}} · {{p.sku}}</option>{% endfor %}</select></label>
+    <label>Where<select class="form-select" name="found_location_id" required>{% for i in sheet_locations %}<option value="{{i}}">{{locations[i].code}}</option>{% endfor %}</select></label>
+    <button class="btn btn-outline-secondary" name="action" value="found">Add a row to count</button></form></details>
+{% endif %}
+
+{# ---------- Difference review / report ---------- #}
+{% if not counting and show_expected %}
+<div class="review-stats">
+  <span><strong>{{stats.counted}}</strong> of {{stats.positions}} counted</span>
+  <span><strong>{{stats.differences}}</strong> difference{{'s' if stats.differences!=1}}</span>
+  {% if stats.skipped %}<span><strong>{{stats.skipped}}</strong> skipped</span>{% endif %}
+  <span>Shortage <strong>{{stats.shortage_cents|abs|money}}</strong></span><span>Surplus <strong>{{stats.surplus_cents|money}}</strong></span>
+  {% if stats.value_unknown %}<span class="muted">{{stats.value_unknown}} without recorded cost</span>{% endif %}
+</div>
+<p class="small muted">{{stats.match_text}}. Positions not counted are left out of that figure. Values use recorded unit cost; a difference shows that stock doesn’t match the records, not why.</p>
+<nav class="reorder-views" aria-label="Show rows">{% for k,label in views.items() %}<a href="{{url_for('reviews.detail',ident=sheet.id,view=k)}}" class="{{'active' if view==k}}">{{label}}</a>{% endfor %}</nav>
+<form method="post" class="mt-2"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}"><input type="hidden" name="token" value="{{token}}">
+<div class="table-responsive panel p-0"><table class="table review-table mb-0"><thead><tr>{% if reviewing %}<th><span class="visually-hidden">Select</span></th>{% endif %}<th>Product · location</th><th>Expected at count time</th><th>Counted</th><th>Difference</th><th>Value impact</th><th>{{'Reason' if reviewing else 'Result'}}</th></tr></thead><tbody>
+{% for l in shown %}{% set p=products[l.product_id] %}{% set st=state[l.id] %}{% set loc=locations[l.location_id] %}
+<tr class="{{'table-warning' if st.needs_recount}}">
+  {% if reviewing %}<td>{% if l.row_status in ('counted','skipped') %}<input class="form-check-input" type="checkbox" name="line_ids" value="{{l.id}}" aria-label="Select {{p.name}} at {{loc.code}}">{% endif %}</td>{% endif %}
+  <td><div class="refill-product"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><div><strong>{{p.name}}</strong><small class="muted">{{p.sku}} · {{loc.code}}</small>{% if l.counted_at %}<small class="muted">Counted {{when(l.counted_at)}}{{' by '~users[l.counted_by].name if l.counted_by in users}}</small>{% endif %}{% if l.note %}<small>“{{l.note}}”</small>{% endif %}</div></div></td>
+  <td>{{qty(l.expected_quantity,p)}}</td>
+  <td>{% if st.difference is not none %}{{qty(l.counted_quantity,p)}}{% elif l.row_status=='skipped' %}Skipped<small class="d-block muted">{{l.skip_reason}}</small>{% else %}<span class="muted">Not counted</span>{% endif %}</td>
+  <td>{% if st.difference %}<strong class="{{'text-danger' if st.difference<0 else 'text-success'}}">{{signed(st.difference,p)}}</strong>{% elif st.difference==0 %}<span class="muted">Match</span>{% endif %}
+    {% if st.needs_recount %}<small class="d-block text-warning-emphasis">Needs recount: {{st.ambiguity}}</small>
+      {% if st.during %}<details class="small"><summary>Movements while counting</summary><ul class="mb-0">{% for m in st.during %}<li>{{when(m.created_at)}} · {{m.kind|replace('_',' ')}} {{'%+d'|format(m.delta)}}</li>{% endfor %}</ul></details>{% endif %}
+    {% elif st.difference and reviewing %}<small class="d-block muted">Now {{st.current}} → {{st.result}} after correction{{' (later movements kept)' if st.after}}</small>{% endif %}</td>
+  <td>{% if st.difference %}{{st.value|money if st.value is not none else 'Value unavailable'}}{% endif %}</td>
+  <td>{% if reviewing and st.difference and not st.needs_recount and l.row_status=='counted' %}
+      <select class="form-select form-select-sm" name="reason_{{l.id}}" aria-label="Reason for {{p.name}} at {{loc.code}}"><option value="">Choose a reason…</option>{% for r in reasons %}<option>{{r}}</option>{% endfor %}</select>
+      <input class="form-control form-control-sm mt-1" name="reason_note_{{l.id}}" maxlength="150" placeholder="Details (optional)" aria-label="Reason details for {{p.name}}">
+    {% elif l.row_status in ('adjusted','unchanged','matched') %}{{rowstatus(l)}}{% if l.adjusted_delta %} {{'%+d'|format(l.adjusted_delta)}}{% endif %}<small class="d-block muted">{{l.correction_reason}}{% if l.adjustment_operation_id %} · operation #{{l.adjustment_operation_id}}{% endif %}</small>{% if l.decided_at %}<small class="d-block muted">{{when(l.decided_at)}}{{' · '~users[l.decided_by].name if l.decided_by in users}}</small>{% endif %}
+    {% else %}<span class="muted">{{rowstatus(l)}}</span>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="7" class="muted">No rows in this view.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if reviewing %}
+<section class="panel review-actions mt-3">
+  <div><h2 class="h6">Correct stock</h2><p class="small muted">Tick differences, choose a reason for each, then apply. Each correction is applied once and linked to the review. Rows needing a recount can’t be corrected.</p>
+    <button class="btn btn-primary" name="action" value="approve">Apply selected corrections</button></div>
+  <div><h2 class="h6">Recount or finish</h2><label class="small">Reason / note<input class="form-control" name="review_reason" maxlength="250" placeholder="Required for a recount"></label>
+    <div class="button-row mt-2"><button class="btn btn-outline-secondary" name="action" value="recount">Request recount of selected</button></div>
+    <label class="check small mt-2"><input type="checkbox" name="leave_unchanged" value="yes"> Leave any remaining differences unchanged</label>
+    <button class="btn btn-outline-secondary mt-1" name="action" value="finish">Finish review</button>
+    <small class="d-block muted">Finishing records matches without changing stock. A completed review can’t be edited; later fixes need a new count.</small></div>
+</section>
+{% endif %}
+</form>
+{% elif not counting %}
+<section class="panel"><p class="mb-0">{{done[0]}} of {{done[1]}} positions counted. {{'This was a blind count, so expected quantities aren’t shown.' if sheet.blind}}</p></section>
+{% endif %}
+
+{% if owner and sheet.status in ('counting','submitted') and not sheet.lines|selectattr('row_status','equalto','adjusted')|list %}
+<details class="panel no-print"><summary>Cancel this review</summary><form method="post" class="mt-2"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="revision" value="{{sheet.events|length}}">
+  <label>Cancellation reason<input class="form-control" name="review_reason" maxlength="250" required></label><button class="btn btn-outline-danger mt-2" name="action" value="cancel">Cancel review without stock changes</button></form></details>
+{% endif %}
+
+<section class="panel"><h2 class="h6">Activity</h2>{% for e in sheet.events|reverse %}<details class="activity-event"><summary>{{e.action}} · {{e.actor}} <span class="muted small">{{e.at}} UTC</span></summary>{% if e.get('detail') %}<p>{{e.detail}}</p>{% endif %}
+  {% if e.get('observations') %}<div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>Location</th><th>Earlier count</th>{% if show_expected %}<th>Expected then</th>{% endif %}</tr></thead><tbody>{% for o in e.observations %}<tr><td>{{products[o.product_id].name}}</td><td>{{locations[o.location_id].code}}</td><td>{{o.count if o.count is not none else ('Skipped: '~o.skipped if o.get('skipped') else 'Not counted')}}</td>{% if show_expected %}<td>{{o.expected}}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>{% endif %}</details>{% endfor %}</section>
 {% endblock %}

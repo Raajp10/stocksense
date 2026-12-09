@@ -186,19 +186,26 @@ def test_multi_product_location_stocktake_review_and_idempotency(app,owner):
     assert reconciliation(1)==[]
 
 
-def test_stale_sheet_recount_retains_observations(app,owner):
+def test_sale_after_count_is_kept_and_movement_during_count_needs_recount(app,owner):
     session=create_session(owner,'Cycle count','Check shelves',[1],[1,2],2)
-    record_counts(db.session.get(User,2),session.id,counted_form(session),True)
-    execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),key())
-    with pytest.raises(DomainError,match='recount'):
-        execute(owner,'count_session',{'session_id':session.id,'revision':str(len(session.events))},key())
-    assert (quantity(1,1,1),quantity(1,1,2))==(2,5)
-    review_action(owner,session.id,'recount','Sale happened during count',str(len(session.events)))
-    assert session.status=='counting' and all(l.counted_quantity is None for l in session.lines)
-    assert any(e['action']=='Previous observations' for e in session.events)
-    record_counts(db.session.get(User,2),session.id,counted_form(session,'3'),True)
+    record_counts(db.session.get(User,2),session.id,counted_form(session),True)  # counts 2 at A-02 (expected 3), 2 at B-04 (expected 5)
+    execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),key())       # recorded AFTER the count
     execute(owner,'count_session',{'session_id':session.id,'revision':str(len(session.events))},key())
-    assert quantity(1,1)==6 and reconciliation(1)==[]
+    # The difference found at count time (-1 and -3) is applied to today's balance; the later sale is not undone.
+    assert (quantity(1,1,1),quantity(1,1,2))==(1,2) and reconciliation(1)==[]
+    # A sale recorded while the sheet was open but BEFORE the count was saved makes that row ambiguous.
+    second=create_session(owner,'Second count','Check again',[1],[1],2)
+    execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),key())
+    record_counts(db.session.get(User,2),second.id,counted_form(second,'0'),True)
+    with pytest.raises(DomainError,match='recount'):
+        execute(owner,'count_session',{'session_id':second.id,'revision':str(len(second.events))},key())
+    assert quantity(1,1,1)==0
+    review_action(owner,second.id,'recount','Sale happened during count',str(len(second.events)))
+    assert second.status=='counting' and all(l.counted_quantity is None for l in second.lines)
+    assert any(e['action']=='Previous observations' for e in second.events)
+    record_counts(db.session.get(User,2),second.id,counted_form(second,'0'),True)
+    execute(owner,'count_session',{'session_id':second.id,'revision':str(len(second.events))},key())
+    assert second.status=='approved' and reconciliation(1)==[]
 
 
 def test_stocktake_requires_complete_counts_and_current_revision(app,owner):

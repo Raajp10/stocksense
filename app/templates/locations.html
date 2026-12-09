@@ -29,6 +29,7 @@
         <small class="muted">{{g.type}}{% if g.parent %} · inside {{g.parent.code}}{% endif %}{% if l.area %} · {{l.area}}{% endif %}</small>
         {% if l.status=='unavailable' %}<span class="badge warning">Unavailable · no sales from here</span>{% endif %}
         {% if l.description or l.directions %}<p class="loc-notes">{% if l.description %}{{l.description}}{% endif %}{% if l.directions %}<span><strong>How to find it:</strong> {{l.directions}}</span>{% endif %}</p>{% endif %}
+        {% set rc=review_checks.get(l.id) %}{% if rc %}<small class="loc-checks muted">{% if rc.last_full %}<a href="{{url_for('reviews.detail',ident=rc.full_session)}}">Last full count {{rc.last_full|localtime}}</a>{% else %}Never fully counted{% endif %}{% if rc.last_partial and (not rc.last_full or rc.last_partial>rc.last_full) %} · <a href="{{url_for('reviews.detail',ident=rc.partial_session)}}">last partial count {{rc.last_partial|localtime}}</a>{% endif %}{% if rc.next_due %} · <span class="{{'text-danger' if rc.overdue}}">next review due {{rc.next_due.strftime('%b %d')}}</span>{% endif %}</small>{% endif %}
       </div>
       <div class="loc-space">
         {% if l.capacity_slots %}<meter min="0" max="{{l.capacity_slots}}" low="{{(l.capacity_slots*0.7)|round(0,'floor')|int}}" high="{{(l.capacity_slots*0.9)|round(0,'floor')|int}}" optimum="0" value="{{g.used_slots}}" aria-label="Product slots used at {{l.code}}"></meter>

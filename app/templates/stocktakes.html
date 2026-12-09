@@ -1,12 +1,113 @@
-{# stocktakes.html: Stock reviews list and create form. -#}
-{% extends 'base.html' %}{% block content %}
-<div class="page-heading"><div><span class="eyebrow">Count the shelves. Trust the numbers.</span><h1>Stock reviews</h1><p class="muted">Plan an annual stocktake, a category check, or a location review. Count many items on one sheet.</p></div><a class="btn btn-outline-secondary" href="{{url_for('inventory.counts',individual=1)}}">Quick single-item correction</a></div>
-<div class="workflow-steps"><span>1 · Owner requests a sheet</span><span>2 · Team physically counts</span><span>3 · Owner reviews differences</span><span>4 · Approve or ask for recount</span></div>
-<section class="panel"><div class="section-heading"><h2>{{'Your count sheets' if current_user.role!='owner' else 'Reviews in your store'}}</h2>{% if current_user.role=='owner' %}<a class="btn btn-primary" href="#request-review">+ Request a stock review</a>{% endif %}</div>
-<div class="review-cards">{% for s in sessions %}<a class="review-card" href="{{url_for('reviews.detail',ident=s.id)}}"><div><span class="badge {{'warning' if s.status=='submitted' else 'soft'}}">{{'Needs owner review' if s.status=='submitted' else 'Ready to count' if s.status=='counting' else s.display_status}}</span><span class="muted small">#{{s.id}}</span></div><h2>{{s.title}}</h2><p class="muted">{{s.reason}}</p><div class="review-card-meta"><span>{{s.lines|length}} product/location rows</span><span>{{users[s.assignee_id].name if s.assignee_id else 'Any team member'}}</span><span>{{'Due '~s.due_date|string if s.due_date else 'No due date'}}</span></div><strong class="mt-3 d-block">{{'Review counts' if s.status=='submitted' and current_user.role=='owner' else 'Open sheet'}} →</strong></a>{% else %}<div class="empty-state"><span class="feature-symbol">✓</span><h2>No reviews yet</h2><p class="muted">{{'Choose products and locations below to request the first physical count.' if current_user.role=='owner' else 'An owner can assign a count sheet to you. Assigned sheets will appear here.'}}</p></div>{% endfor %}</div></section>
-{% if current_user.role=='owner' %}<section class="panel" id="request-review"><div class="section-heading"><div><span class="eyebrow">Plan a physical check</span><h2>Request a multi-item review</h2></div><span class="badge soft">Annual / cycle / location count</span></div>
-<form method="post" action="{{url_for('reviews.new_review')}}" data-selection-form><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><div class="form-grid"><label>Review title<input class="form-control" name="title" maxlength="120" value="{{request.form.get('title','Annual stock review')}}" required></label><label>Purpose / instructions<input class="form-control" name="reason" maxlength="250" value="{{request.form.get('reason','Count the physical units at each selected location.')}}" required></label><label>Assign to<select class="form-select" name="assignee_id" aria-label="Assign to"><option value="">Any team member</option>{% for u in users.values() if u.active %}<option value="{{u.id}}" {{'selected' if request.form.get('assignee_id')==u.id|string}}>{{u.name}} · {{u.role}}</option>{% endfor %}</select></label><label>Due date<input class="form-control" name="due_date" type="date" value="{{request.form.get('due_date','')}}"></label></div>
-<div class="selection-grid"><div class="selection-panel"><div class="section-heading"><h2>1. Select locations</h2><button type="button" class="btn btn-sm btn-outline-secondary" data-select-all="location_ids">Select all</button></div>{% for l in locations %}<label class="selector-item"><input type="checkbox" name="location_ids" value="{{l.id}}" {{'checked' if l.id|string in request.form.getlist('location_ids')}}><span><strong>{{l.code}} · {{l.name}}</strong><small>{{l.kind|title}} · {{l.area}} {{l.aisle}} {{l.shelf}} {{l.bin}}</small></span></label>{% else %}<p>Create an active location first.</p>{% endfor %}</div>
-<div class="selection-panel"><div class="section-heading"><h2>2. Select products</h2><button type="button" class="btn btn-sm btn-outline-secondary" data-select-all="product_ids">Select visible</button><button type="button" class="btn btn-sm btn-link" data-clear-selection="product_ids">Clear all</button></div><div class="filter-bar"><input class="form-control" type="search" data-selection-search placeholder="Find products or SKU" aria-label="Find count products"><select class="form-select" data-selection-category aria-label="Filter count category"><option value="">All categories</option>{% for c in categories %}<option value="{{c}}">{{c}}</option>{% endfor %}</select></div><div class="product-selector">{% for p in products %}<label class="selector-item" data-selection-item data-category="{{p.category}}" data-search="{{p.name|lower}} {{p.sku|lower}}"><input type="checkbox" name="product_ids" value="{{p.id}}" {{'checked' if p.id|string in request.form.getlist('product_ids')}}><img src="{{url_for('catalog.photo',ident=p.id)}}" alt=""><span><strong>{{p.name}}</strong><small>{{p.sku}} · {{p.category}} · {{product_totals[p.id]|units(p.unit)}} across store</small></span></label>{% else %}<p>Add products before requesting a count.</p>{% endfor %}</div></div></div>
-<label class="check mt-3"><input type="checkbox" name="show_expected" value="yes" {{'checked' if request.form.get('show_expected')}}> Show expected quantities to the counter (by default, staff count without seeing them)</label><p class="small muted mt-3">Each selected product will be counted at each selected location, including zero-stock positions. Selections across category filters are retained. Up to 500 rows per sheet.</p><div class="sticky-actions"><span data-selection-summary>Select products and locations to prepare a count sheet.</span><button class="btn btn-primary">Request count sheet →</button></div></form></section>{% endif %}
+{# stocktakes.html: Stock reviews - Active reviews, History & reports, New review. -#}
+{% extends 'base.html' %}
+{% block head %}<script defer src="{{url_for('static',filename='stocktakes.js')}}"></script>{% endblock %}
+{% block content %}
+{% set owner=current_user.role=='owner' %}
+{% macro when(v) %}{{v|localtime if v else '—'}}{% endmacro %}
+<div class="loc-heading"><div><h1>Stock reviews</h1><p class="muted mb-0">Check physical stock, review differences, and keep a record of corrections.</p></div>
+  <div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('inventory.counts',individual=1)}}">Quick single-item count</a>{% if owner %}<a class="btn btn-primary" href="{{url_for('reviews.list_reviews',tab='new')}}">+ New review</a>{% endif %}</div></div>
+
+<div class="review-stats">
+  <span><strong>{{summaries.in_progress}}</strong> In progress</span>
+  <span><strong>{{summaries.awaiting}}</strong> Awaiting approval</span>
+  {% if summaries.show_overdue %}<span class="{{'is-overdue' if summaries.overdue}}"><strong>{{summaries.overdue}}</strong> Overdue</span>{% endif %}
+</div>
+
+<nav class="reorder-views" aria-label="Stock review sections">
+  <a href="{{url_for('reviews.list_reviews',tab='active')}}" class="{{'active' if tab=='active'}}" {{'aria-current=page' if tab=='active'}}>Active reviews <span>{{active|length}}</span></a>
+  <a href="{{url_for('reviews.list_reviews',tab='history')}}" class="{{'active' if tab=='history'}}" {{'aria-current=page' if tab=='history'}}>History &amp; reports</a>
+  {% if owner %}<a href="{{url_for('reviews.list_reviews',tab='new')}}" class="{{'active' if tab=='new'}}" {{'aria-current=page' if tab=='new'}}>New review</a>{% endif %}
+</nav>
+
+{% if tab=='active' %}
+<section class="review-list mt-3" aria-label="Active reviews">
+{% for s in active %}{% set st=stats[s.id] %}{% set done=s.progress %}
+  <a class="review-row" href="{{url_for('reviews.detail',ident=s.id)}}">
+    <div><span class="badge {{'warning' if s.status=='submitted' else 'danger-soft' if s.display_status=='Recount required' else 'soft'}}">{{s.display_status}}</span>
+      <strong class="d-block mt-1">#{{s.id}} · {{s.title}}</strong><small class="muted">{{s.reason or 'No notes'}}</small></div>
+    <div><span class="refill-label">Progress</span><strong>{{done[0]}} of {{done[1]}}</strong> positions counted<progress class="review-progress" max="{{done[1]}}" value="{{done[0]}}">{{done[0]}} of {{done[1]}}</progress></div>
+    <div><span class="refill-label">Counter</span>{{users[s.assignee_id].name if s.assignee_id else 'Any team member'}}{% if s.blind %}<small class="muted">Blind count</small>{% endif %}</div>
+    <div><span class="refill-label">Due</span>{% if s.due_date %}<span class="{{'text-danger' if s.due_date<today}}">{{s.due_date.strftime('%b %d')}}{{' · overdue' if s.due_date<today}}</span>{% else %}<span class="muted">No due date</span>{% endif %}</div>
+    <strong class="review-row-go">{{'Review differences' if s.status=='submitted' and owner else 'Continue counting' if s.status=='counting' else 'Open'}} →</strong>
+  </a>
+{% else %}
+  <div class="panel refill-empty"><h2 class="h5">No active reviews</h2><p class="muted mb-0">{{'Start one with + New review.' if owner else 'Reviews assigned to you will appear here.'}}</p></div>
+{% endfor %}
+</section>
+{% endif %}
+
+{% if tab=='history' %}
+<form class="refill-filters" method="get" data-autosubmit>
+  <input type="hidden" name="tab" value="history">
+  <label class="refill-search">Search<input class="form-control" type="search" name="q" value="{{filters.q}}" placeholder="Review # or title"></label>
+  <label>From<input class="form-control" type="date" name="start" value="{{filters.start}}"></label>
+  <label>To<input class="form-control" type="date" name="end" value="{{filters.end}}"></label>
+  <label>Location<select class="form-select" name="location"><option value="">All</option>{% for l in all_locations.values()|sort(attribute='code') %}<option value="{{l.id}}" {{'selected' if filters.location==l.id}}>{{l.code}}</option>{% endfor %}</select></label>
+  <label>Person<select class="form-select" name="person"><option value="">Anyone</option>{% for u in users.values() %}<option value="{{u.id}}" {{'selected' if filters.person==u.id}}>{{u.name}}</option>{% endfor %}</select></label>
+  <label>Status<select class="form-select" name="status"><option value="">Completed &amp; cancelled</option><option value="completed" {{'selected' if filters.status=='completed'}}>Completed</option><option value="cancelled" {{'selected' if filters.status=='cancelled'}}>Cancelled</option></select></label>
+  <label class="check align-self-end"><input type="checkbox" name="discrepancies" value="1" {{'checked' if filters.discrepancies}}> With differences</label>
+  <button class="btn btn-outline-secondary" data-autosubmit-fallback>Apply</button>
+</form>
+<div class="table-responsive panel p-0"><table class="table review-history mb-0"><thead><tr><th>Review</th><th>Date</th><th>Scope</th><th>Progress</th><th>Differences</th><th>Reviewer</th><th></th></tr></thead><tbody>
+{% for s in history %}{% set st=stats[s.id] %}<tr>
+  <td><strong>#{{s.id}} · {{s.title}}</strong><small class="d-block"><span class="badge {{'soft' if s.status=='approved' else 'danger-soft'}}">{{s.display_status}}</span></small></td>
+  <td>{{when(s.reviewed_at or s.created_at)}}</td>
+  {% set nloc=s.lines|map(attribute='location_id')|unique|list|length %}<td>{{nloc}} location{{'s' if nloc!=1}}<small class="d-block muted">{{s.lines|length}} positions</small></td>
+  <td>{{st.counted}} of {{st.positions}} counted{% if st.skipped %}<small class="d-block muted">{{st.skipped}} skipped</small>{% endif %}</td>
+  <td>{% if owner %}{{st.differences}}{% if st.differences %}<small class="d-block muted">{{st.adjusted}} corrected</small>{% endif %}{% else %}—{% endif %}</td>
+  <td>{{users[s.reviewed_by].name if s.reviewed_by in users else '—'}}</td>
+  <td><a href="{{url_for('reviews.detail',ident=s.id)}}">View report →</a></td></tr>
+{% else %}<tr><td colspan="7" class="muted">No finished reviews match.</td></tr>{% endfor %}
+</tbody></table></div>
+{% if owner %}
+<details class="reorder-help mt-4" {{'open' if request.args.get('schedules')}}><summary>Location review schedule (optional)</summary>
+  <div class="reorder-help-body"><p class="muted">Set how often each place should get a full count. Due and overdue places show here and on the Stock reviews summary. No emails are sent.</p>
+  <div class="table-responsive"><table class="table"><thead><tr><th>Location</th><th>Last full count</th><th>Last partial count</th><th>Review every</th><th>Next review due</th></tr></thead><tbody>
+  {% for l in locations %}{% set c=checks[l.id] %}<tr><td><strong>{{l.code}}</strong> · {{l.name}}</td>
+    <td>{% if c.last_full %}<a href="{{url_for('reviews.detail',ident=c.full_session)}}">{{when(c.last_full)}}</a>{% else %}Never counted{% endif %}</td>
+    <td>{% if c.last_partial %}<a href="{{url_for('reviews.detail',ident=c.partial_session)}}">{{when(c.last_partial)}}</a>{% else %}—{% endif %}</td>
+    <td><form method="post" action="{{url_for('reviews.schedule')}}" class="d-flex gap-2"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="location_id" value="{{l.id}}"><input class="form-control short-input" type="number" name="every_days" min="1" max="366" value="{{l.count_every_days or ''}}" placeholder="days" aria-label="Review {{l.code}} every how many days"><button class="btn btn-sm btn-outline-secondary">Save</button></form></td>
+    <td>{% if c.next_due %}<span class="{{'text-danger' if c.overdue}}">{{c.next_due.strftime('%b %d, %Y')}}{{' · overdue' if c.overdue}}</span>{% else %}<span class="muted">No schedule</span>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div></div></details>
+{% endif %}
+{% endif %}
+
+{% if tab=='new' and owner %}
+<form method="post" action="{{url_for('reviews.new_review')}}" data-review-form class="mt-3">
+<input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<script type="application/json" id="review-plan">{{plan_json|safe}}</script>
+<section class="panel review-setup">
+  <div class="form-grid">
+    <label>Title (optional)<input class="form-control" name="title" maxlength="120" placeholder="e.g. Dairy fridge check"></label>
+    <label>Assigned counter<select class="form-select" name="assignee_id"><option value="">Any team member</option>{% for u in users.values() if u.active %}<option value="{{u.id}}">{{u.name}} · {{u.role}}</option>{% endfor %}</select></label>
+    <label>Due date (optional)<input class="form-control" name="due_date" type="date"></label>
+    <label>Notes (optional)<input class="form-control" name="reason" maxlength="250" placeholder="Instructions for the counter"></label>
+  </div>
+  <label class="check mt-2"><input type="checkbox" name="show_expected" value="yes"> Show expected quantities to the counter</label>
+  <small class="muted d-block">Off = blind count: the counter sees products and places only, never quantities.</small>
+</section>
+<div class="selection-grid">
+  <section class="panel selection-panel"><div class="section-heading"><h2>1. Locations</h2><button type="button" class="btn btn-sm btn-outline-secondary" data-pick-all="location_ids">Select all</button></div>
+    <div class="location-cards">{% for l in locations %}{% set c=checks[l.id] %}<label class="location-pick"><input type="checkbox" name="location_ids" value="{{l.id}}"><span><strong>{{l.code}} · {{l.name}}</strong><small class="muted">{{'Last full count '~(c.last_full|localtime) if c.last_full else 'Never fully counted'}}</small></span></label>{% else %}<p>Create an active location first.</p>{% endfor %}</div>
+  </section>
+  <section class="panel selection-panel"><div class="section-heading"><h2>2. Products</h2><span class="muted small" data-visible-count></span></div>
+    <div class="filter-bar"><input class="form-control" type="search" data-pick-search placeholder="Search name or SKU" aria-label="Search products to count"><select class="form-select" data-pick-category aria-label="Category"><option value="">All categories</option>{% for c in categories %}<option value="{{c}}">{{c}}</option>{% endfor %}</select></div>
+    <div class="button-row my-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-pick-matching>Select all matching</button><button type="button" class="btn btn-sm btn-link" data-pick-clear>Clear products</button></div>
+    <div class="product-selector">{% for p in products %}<label class="selector-item" data-pick-item data-category="{{p.category}}" data-search="{{p.name|lower}} {{p.sku|lower}}"><input type="checkbox" name="product_ids" value="{{p.id}}"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt="" loading="lazy"><span><strong>{{p.name}}</strong><small>{{p.sku}} · {{p.unit}}</small></span></label>{% else %}<p>Add products before starting a review.</p>{% endfor %}</div>
+    <small class="muted">Selections stay ticked when you search or change category. “Select all matching” ticks every product that matches the current search and category.</small>
+  </section>
+</div>
+<section class="panel review-scope">
+  <h2 class="h6">3. What to count</h2>
+  <label class="check"><input type="radio" name="scope" value="stocked" checked> Products assigned to or stocked at the selected locations <span class="muted">(recommended)</span></label>
+  <label class="check"><input type="radio" name="scope" value="all"> Every selected product at every selected location, including places with no recorded stock</label>
+  <details class="small mt-1"><summary>What counts as a position?</summary><p class="muted mb-0">One product at one location is one row to count. Assigned products with zero stock are included, so an empty shelf can be confirmed. Counters can add a product they find that isn’t listed.</p></details>
+</section>
+<div class="reorder-summary">
+  <span data-plan-summary>Choose locations and products.</span>
+  <span class="text-danger small" data-plan-problem></span>
+  <button class="btn btn-primary" data-plan-submit disabled>Create count sheet</button>
+</div>
+</form>
+{% endif %}
 {% endblock %}

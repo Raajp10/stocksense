@@ -95,7 +95,7 @@ def test_staff_denial_and_mobile(page,live_url):
     expect(page.get_by_role('link',name='Team access')).to_have_count(0)
     response=page.goto(live_url+'/products/1/edit')
     assert response.status==403
-    for path in ['/','/products','/scan','/locations','/refills','/reorder','/reorder?view=all','/orders','/counts']:
+    for path in ['/','/products','/scan','/locations','/refills','/reorder','/reorder?view=all','/orders','/counts','/stocktakes?tab=history']:
         page.goto(live_url+path)
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path
 
@@ -223,30 +223,36 @@ def test_owner_request_staff_multi_location_count_owner_approval(page,live_url,a
     db.session.add(Product(store_id=1,supplier_id=1,sku='TEA-CNT',name='Counted tea',category='Beverages'))
     db.session.commit()
     login(page,live_url)
-    page.goto(live_url+'/counts')
-    page.get_by_label('Review title').fill('Annual shelf and backroom review')
-    page.get_by_label('Assign to',exact=True).select_option('2')
+    page.goto(live_url+'/counts')  # nothing pending yet, so Stock reviews opens on New review
+    page.get_by_label('Title (optional)').fill('Annual shelf and backroom review')
+    page.get_by_label('Assigned counter').select_option('2')
     page.get_by_role('button',name='Select all',exact=True).click()
-    page.get_by_role('button',name='Select visible',exact=True).click()
-    page.get_by_role('button',name='Request count sheet').click()
+    page.get_by_role('button',name='Select all matching').click()
+    page.get_by_label('Every selected product at every selected location').check()
+    expect(page.locator('[data-plan-summary]')).to_contain_text('4 positions to count')
+    page.get_by_role('button',name='Create count sheet').click()
     expect(page.get_by_role('heading',name='Annual shelf and backroom review')).to_be_visible()
     address=page.url
     page.get_by_role('button',name='Sign out',exact=True).click()
     login(page,live_url,staff=True);page.goto(address)
-    expect(page.get_by_text('Expected baseline',exact=True)).to_have_count(0)
+    expect(page.get_by_text('Expected',exact=True)).to_have_count(0)  # blind count
     inputs=page.locator('input[name^="count_"]')
     expect(inputs).to_have_count(4)
-    for field,value in zip(inputs.all(),['2','1','4','0']): field.fill(value)
-    page.get_by_role('button',name='Save counting progress').click()
-    expect(page.locator('input[name^="count_"]').first).to_have_value('2')
-    page.get_by_role('button',name='Submit all counts for review').click()
-    expect(page.locator('.review-summary')).to_contain_text('Owner review needed')
+    page.get_by_role('button',name='Counted zero').first.click()  # Counted tea at A-02
+    for field,value in zip(inputs.all()[1:],['1','4','5']): field.fill(value)
+    page.get_by_role('button',name='Save progress').click()
+    expect(page.locator('input[name^="count_"]').first).to_have_value('0')
+    page.get_by_role('button',name='Submit for review').click()
+    expect(page.locator('.loc-heading .eyebrow')).to_contain_text('Awaiting review')
     page.get_by_role('button',name='Sign out',exact=True).click()
     login(page,live_url);page.goto(address)
     capture_business_screen(page,'stock-review-variance.png')
-    page.get_by_label('I reviewed the differences').check()
-    page.get_by_role('button',name='Approve all location counts').click()
-    expect(page.get_by_role('alert')).to_contain_text('Count sheet updated')
+    page.locator('input[name="line_ids"]').evaluate_all('(boxes)=>boxes.forEach(b=>b.checked=true)')
+    for select in page.locator('select[name^="reason_"]').all(): select.select_option('Cause not known')
+    page.get_by_role('button',name='Apply selected corrections').click()
+    expect(page.get_by_role('alert')).to_contain_text('2 corrections applied')
+    page.get_by_role('button',name='Finish review').click()
+    expect(page.get_by_role('alert')).to_contain_text('Review completed')
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('6')
 
@@ -260,12 +266,13 @@ def test_count_recount_and_print_buttons(page,live_url,owner):
     page.get_by_role('button',name='Print sheet').click()
     assert page.evaluate('window.printWasCalled')
     page.locator('input[name^="count_"]').fill('2')
-    page.get_by_role('button',name='Submit all counts for review').click()
-    page.get_by_label('Review / recount reason').fill('Please open the reserve box and count individual units')
-    page.get_by_role('button',name='Request a fresh manual count').click()
+    page.get_by_role('button',name='Submit for review').click()
+    page.locator('input[name="line_ids"]').first.check()
+    page.get_by_label('Reason / note').fill('Please open the reserve box and count individual units')
+    page.get_by_role('button',name='Request recount of selected').click()
     expect(page.locator('input[name^="count_"]')).to_have_value('')
-    expect(page.get_by_text('Request a fresh manual count',exact=False)).to_have_count(0)
-    expect(page.get_by_text('Recount requested',exact=False)).to_be_visible()
+    expect(page.get_by_role('button',name='Request recount of selected')).to_have_count(0)
+    expect(page.locator('.loc-heading .eyebrow')).to_contain_text('Recount required')
 
 
 def test_import_add_remove_apply_location_and_mobile(page,live_url):

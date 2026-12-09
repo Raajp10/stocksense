@@ -120,6 +120,7 @@ class Location(Scoped, db.Model):
     directions = db.Column(db.String(500), nullable=False, default="", server_default="")
     parent_id = db.Column(db.Integer, nullable=True)  # checked in code: same store, no loops
     status = db.Column(db.String(20), nullable=False, default="active", server_default="active")  # active | unavailable
+    count_every_days = db.Column(db.Integer, nullable=True)  # optional stock review schedule; None = no schedule
     image_key = db.Column(db.String(100), nullable=True)
     __table_args__ = (UniqueConstraint("store_id", "id"), UniqueConstraint("store_id", "code"),
                       CheckConstraint("kind IN ('shelf','backroom','general')"))
@@ -355,6 +356,8 @@ class CountSession(Scoped, db.Model):
     submitted_at = db.Column(db.DateTime)
     reviewed_at = db.Column(db.DateTime)
     events = db.Column(db.JSON, nullable=False, default=list)
+    scope = db.Column(db.String(20), nullable=False, default="selected", server_default="selected")  # stocked | all | selected (older sheets)
+    full_locations = db.Column(db.JSON)  # location ids whose every assigned/stocked product was on this sheet
     lines = db.relationship("CountSessionLine", lazy="selectin", backref="session")
     __table_args__ = (
         UniqueConstraint("store_id", "id"),
@@ -367,10 +370,22 @@ class CountSession(Scoped, db.Model):
 
     @property
     def display_status(self):
-        """Status label for the UI; shows 'Cancelled' for a sheet cancelled before submission."""
-        if self.status=='rejected' and self.events and self.events[-1].get('action')=='Cancelled before submission':
-            return 'Cancelled'
-        return self.status.title()
+        """Draft -> In progress -> Awaiting review -> Completed, plus Recount required and Cancelled.
+        (Stored as counting / submitted / approved / rejected; the finer stages come from the rows.)"""
+        if self.status == "rejected":
+            return "Cancelled"
+        if self.status == "approved":
+            return "Completed"
+        if self.status == "submitted":
+            return "Awaiting review"
+        if any(l.row_status == "recount" for l in self.lines):
+            return "Recount required"
+        return "In progress" if any(l.row_status in ("counted", "skipped") for l in self.lines) else "Draft"
+
+    @property
+    def progress(self):
+        """(rows counted or skipped, all rows)."""
+        return sum(l.row_status not in ("open", "recount") for l in self.lines), len(self.lines)
 
 
 class CountSessionLine(Scoped, db.Model):
@@ -382,6 +397,19 @@ class CountSessionLine(Scoped, db.Model):
     observed_version = db.Column(db.Integer, nullable=False)
     counted_quantity = db.Column(db.Integer)
     note = db.Column(db.String(250), nullable=False, default="")
+    # open | counted | skipped | recount  ->  adjusted | matched | unchanged (difference left as is) on completion
+    row_status = db.Column(db.String(20), nullable=False, default="open", server_default="open")
+    counted_at = db.Column(db.DateTime)            # when the count was saved (the row's count cutoff)
+    counted_by = db.Column(db.Integer)
+    baseline_movement_id = db.Column(db.Integer)   # last ledger row for this product/location when expected was taken
+    count_version = db.Column(db.Integer)          # balance version when the count was saved
+    count_movement_id = db.Column(db.Integer)      # last ledger row when the count was saved
+    skip_reason = db.Column(db.String(250), nullable=False, default="", server_default="")
+    correction_reason = db.Column(db.String(250), nullable=False, default="", server_default="")
+    adjusted_delta = db.Column(db.Integer)         # correction applied to stock (None = none)
+    adjustment_operation_id = db.Column(db.Integer)
+    decided_by = db.Column(db.Integer)
+    decided_at = db.Column(db.DateTime)
     __table_args__ = (
         UniqueConstraint("session_id", "product_id", "location_id"),
         CheckConstraint("expected_quantity >= 0 AND (counted_quantity IS NULL OR counted_quantity >= 0)"),
