@@ -7,6 +7,13 @@ from app.services.inventory import quantity
 from app.services.orders import stage
 
 
+def store_today():
+    """Today in the store's time zone (CI runs in UTC, which can already be tomorrow)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return datetime.now(ZoneInfo('America/Chicago')).date()
+
+
 def login(client, who='owner'):
     return client.post('/login', data={'email':f'{who}@test.test','password':'test-password'})
 
@@ -111,7 +118,7 @@ def test_add_remove_duplicate_and_mark_ordered(app,client):
     page=client.get(f'/orders/{oid}').get_data(as_text=True)
     assert 'Open email draft' in page and order.sent_at is None
     posted=client.post(f'/orders/{oid}',data={'action':'sent','revision':version(order),'channel':'Phone',
-        'ordered_on':__import__('datetime').date.today().isoformat()},follow_redirects=True)
+        'ordered_on':store_today().isoformat()},follow_redirects=True)
     assert posted.status_code==200 and stage(order)=='Ordered'
     assert quantity(1,1,2)==initial
     client.post(f'/orders/{oid}',data={'action':'duplicate','revision':version(order)})
