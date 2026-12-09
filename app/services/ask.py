@@ -344,7 +344,7 @@ def answer(actor,question,context=None,prepared=None):
         result.update(title=titles[tool],summary=summary,headers=['Product','On hand','Sold or used / day','Runs out','Approved incoming','Suggested order','Supplier'],total=len(recs))
         for r in recs[:plan['limit']]:
             unit=r['product'].unit
-            out=('Now' if r['stock']==0 else f'{today+timedelta(days=int(r["days_remaining"])):%b} {(today+timedelta(days=int(r["days_remaining"]))).day} ({r["days_remaining"]:.1f} days)' if r['days_remaining'] is not None else 'No recent sales or use')
+            out=('Now' if r['stock']==0 else 'Today' if r['days_remaining'] is not None and r['days_remaining']<1 else f'{today+timedelta(days=int(r["days_remaining"])):%b} {(today+timedelta(days=int(r["days_remaining"]))).day} ({r["days_remaining"]:.1f} days)' if r['days_remaining'] is not None else 'No recent sales or use')
             result['rows'].append([r['product'].name,units(r['stock'],unit),f'{r["average"]:.1f}',out,units(r['incoming'],unit),units(r['suggested'],unit),r['supplier'].name])
             if query:
                 result['notes'].append(f'{r["product"].name}: {units(r["sold"],unit)} sold or used in {units(r["days"],"completed day")}; coverage {r["coverage"]} days. Target = max(threshold {r["threshold"]}, rounded-up forecast {r["forecast"]}) = {r["target"]}. Order = max(0, {r["target"]} − {r["stock"]} on hand − {r["incoming"]} approved incoming) = {r["suggested"]}.')

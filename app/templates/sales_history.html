@@ -5,7 +5,7 @@
 {% set f=filters %}{% set s=summary %}
 {% set keep=dict(start=f.start.isoformat(),end=f.end.isoformat(),q=f.q or None,source=f.source or None,product=f.product,sort=f.sort if f.sort!='revenue' else None) %}
 <div class="page-heading"><div><span class="eyebrow">Sales</span><h1>Sales history</h1><p class="muted">Everything sold {{range_label}}, from scans, the sales screen and imported till reports.</p></div>
-<div class="button-row"><a class="btn btn-primary" href="{{url_for('sales_import.upload')}}">Import sales from till</a><a class="btn btn-outline-secondary" href="{{url_for('sales_import.export',**keep)}}">Download CSV</a></div></div>
+<div class="button-row">{% if can('import_sales') %}<a class="btn btn-primary" href="{{url_for('sales_import.upload')}}">Import sales from till</a>{% endif %}<a class="btn btn-outline-secondary" href="{{url_for('sales_import.export',**keep)}}">Download CSV</a></div></div>
 <section class="panel"><form class="date-filter sales-filter" method="get" data-sales-filters>
   <label>From<input class="form-control" type="date" name="start" value="{{f.start.isoformat()}}" max="{{today.isoformat()}}" data-date-echo aria-describedby="start-echo"><small class="date-echo" id="start-echo">{{fmt_date(f.start)}}</small></label>
   <label>To<input class="form-control" type="date" name="end" value="{{f.end.isoformat()}}" max="{{today.isoformat()}}" data-date-echo aria-describedby="end-echo"><small class="date-echo" id="end-echo">{{fmt_date(f.end)}}</small></label>
@@ -26,11 +26,11 @@
 <section class="panel"><div class="section-heading"><h2>{{'Sales of '~focus.product.name if focus else 'By product'}}</h2>
   {% if products|length>1 %}<nav class="sales-sort" aria-label="Sort products">Sort by {% for k,label in sorts.items() %}<a href="{{url_for('sales_import.history',**dict(keep,sort=k if k!='revenue' else None))}}" {{'aria-current=true' if f.sort==k}}>{{label}}</a>{% endfor %}</nav>{% endif %}
   {% if focus %}<a href="{{url_for('sales_import.history',**dict(keep,product=None))}}">← All products</a>{% endif %}</div>
-{% if products %}<div class="table-responsive"><table class="table sales-products"><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales</th><th>Revenue</th></tr></thead><tbody>
+{% if products %}<div class="table-responsive"><table class="table sales-products"><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales</th>{% if can('see_money') %}<th>Revenue</th>{% endif %}</tr></thead><tbody>
 {% for r in products %}{% set p=r.product %}<tr class="{{'is-focus' if focus and focus.product.id==p.id}}">
   <td><a class="product-cell" href="{{url_for('sales_import.history',**dict(keep,product=p.id))}}" aria-label="Show the sales behind {{p.name}}"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt=""><span><strong>{{p.name}}</strong><small>{{p.sku}}</small></span></a></td>
-  <td>{{r.quantity|units(p.unit)}}{% if r.refunded_units %}<small class="d-block muted">{{r.refunded_units|units(p.unit)}} refunded</small>{% endif %}</td><td>{{r.sales}}</td><td>{{r.revenue|money}}{% if r.refunds %}<small class="d-block muted">after {{r.refunds|money}} refunded</small>{% endif %}</td></tr>{% endfor %}
-</tbody>{% if products|length>1 %}<tfoot><tr><td><strong>Total</strong></td><td class="muted small">{{'see each product' if s.item_total is none else s.item_total|units(s.unit)}}</td><td>{{s.sales}}</td><td><strong>{{s.revenue|money}}</strong></td></tr></tfoot>{% endif %}</table></div>
+  <td>{{r.quantity|units(p.unit)}}{% if r.refunded_units %}<small class="d-block muted">{{r.refunded_units|units(p.unit)}} refunded</small>{% endif %}</td><td>{{r.sales}}</td>{% if can('see_money') %}<td>{{r.revenue|money}}{% if r.refunds %}<small class="d-block muted">after {{r.refunds|money}} refunded</small>{% endif %}</td>{% endif %}</tr>{% endfor %}
+</tbody>{% if products|length>1 %}<tfoot><tr><td><strong>Total</strong></td><td class="muted small">{{'see each product' if s.item_total is none else s.item_total|units(s.unit)}}</td><td>{{s.sales}}</td>{% if can('see_money') %}<td><strong>{{s.revenue|money}}</strong></td>{% endif %}</tr></tfoot>{% endif %}</table></div>
 {% if not focus %}<p class="small muted mb-0">Choose a product to see the individual sales behind its total.</p>{% endif %}
 {% else %}<p class="muted mb-0">No sales match{{' these filters' if f.active else ' these dates'}}. {% if f.active %}<a href="{{url_for('sales_import.history',start=f.start.isoformat(),end=f.end.isoformat())}}">Clear the filters</a>, try{% else %}Try{% endif %} <a href="{{url_for('sales_import.history',start=(today-timedelta(days=29)).isoformat(),end=today.isoformat())}}">the last 30 days</a>, or <a href="{{url_for('sales_import.upload')}}">import a till report</a>.</p>{% endif %}
 </section>

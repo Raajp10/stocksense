@@ -5,7 +5,7 @@
   <td data-label="Product">{{r.product.name}}<small>{{r.product.sku}}</small></td>
   <td data-label="Quantity">{% if r.kind=='refund' %}{{r.quantity|units(r.product.unit)}} refunded<small>{{'back in stock' if r.refund.restocked else 'not returned to stock'}}</small>{% else %}{{r.quantity|units(r.product.unit)}}{% if r.refunded_units %}<small>{{r.refunded_units}} refunded later</small>{% endif %}{% endif %}</td>
   <td data-label="Price">{{r.price|price if r.price is not none else '—'}}</td>
-  <td data-label="Amount"><strong>{{r.amount|money}}</strong>{% if r.discount %}<small>after {{r.discount|money}} discount</small>{% endif %}</td>
+  <td data-label="Amount"><strong>{{r.amount|money}}</strong>{% if r.discount %}<small>{{'after '~(r.discount|money)~' discount' if can('see_money') else 'discount applied'}}</small>{% endif %}</td>
   <td data-label="Source"><span class="badge sales-src sales-src-{{'refund' if r.kind=='refund' else r.source}}">{{'Refund' if r.kind=='refund' else r.source_label}}</span></td>
   <td data-label="Reference"><a href="{{url_for('scanner.transaction',ident=r.op.id,back='sales')}}">{{r.reference}}</a><small>{{r.location.code ~ ' · ' if r.location}}{{r.user.name}}{% if r.kind=='refund' %} · {{r.refund.reason}}{% endif %}</small></td>
 </tr>{% endfor %}

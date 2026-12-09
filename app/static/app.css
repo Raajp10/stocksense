@@ -424,3 +424,8 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 @media(max-width:1100px){.perm-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.perm-grid{grid-template-columns:1fr}.perm-always ul{columns:1}.perm-head{flex-direction:column}}
 .su-refund{margin-top:12px}.su-refund form{margin-top:14px;max-width:560px}.su-refund label{display:block;margin-bottom:12px}
+/* Ask answers: long words in the sentence may wrap, but table headers and cells keep whole words (the table scrolls instead). */
+.ask-answer table{overflow-wrap:normal;word-break:normal}
+/* Import preview: keep dates and receipt numbers on one line; space the actions away from the table. */
+.sales-preview td:first-child,.sales-preview td:nth-child(2){white-space:nowrap}
+.sales-actions{margin-top:16px}

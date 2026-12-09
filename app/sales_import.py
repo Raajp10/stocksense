@@ -105,11 +105,17 @@ def _sales_link():
 def history():
     """Owner: sales for chosen dates - revenue, number of sales, products sold, breakdown and recent sales."""
     from .services.sales_history import history as build, SOURCES, SORTS, RECENT, fmt_date
-    data = build(current_user.store_id, request.args)
+    args, sorts = request.args, SORTS
+    if not can(current_user, 'see_money'):  # revenue is hidden, so don't rank or sort by it
+        args = request.args.to_dict()
+        if args.get('sort', 'revenue') == 'revenue':
+            args['sort'] = 'quantity'
+        sorts = {k: v for k, v in SORTS.items() if k != 'revenue'}
+    data = build(current_user.store_id, args)
     for e in data['errors']:
         flash(e, 'warning')
     _remember()
-    return render_template('sales_history.html', **data, sources=SOURCES, sorts=SORTS, recent=data['rows'][:RECENT],
+    return render_template('sales_history.html', **data, sources=SOURCES, sorts=sorts, recent=data['rows'][:RECENT],
                            fmt_date=fmt_date, timedelta=timedelta)
 
 

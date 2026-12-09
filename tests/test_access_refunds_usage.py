@@ -205,12 +205,17 @@ def test_owner_grants_sales_without_money_and_it_is_hidden_everywhere(app, owner
     sign_in(client, 'staff@test.test')
     sales = client.get('/sales').get_data(as_text=True)
     assert sales.count('Hidden') >= 2 and '$11.00' not in sales and '$5.50' in sales  # revenue hidden, prices shown
+    # No revenue column or revenue sort, and no import button they couldn't use.
+    assert '<th>Revenue</th>' not in sales and '>Revenue</a>' not in sales and 'Import sales from till' not in sales
     lines = client.get('/sales/export.csv').get_data(as_text=True)
     assert 'Hidden' in lines and '11.00' not in lines
     assert client.get('/imports').status_code == 403  # receiving was turned off
     from app.services.ask import answer
     result = answer(staff(), 'How much revenue did we make in the last 7 days?')
     assert '$' not in result['summary'] and 'Revenue' not in result['headers']
+    sign_in(client, 'owner@test.test')
+    owner_sales = client.get('/sales').get_data(as_text=True)
+    assert '<th>Revenue</th>' in owner_sales and 'Import sales from till' in owner_sales and '$11.00' in owner_sales
 
 
 def test_staff_without_sales_get_a_clear_ask_answer_and_no_money_evidence(app, owner):

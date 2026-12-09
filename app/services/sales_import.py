@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from ..extensions import db
 from ..models import Product, Location, Operation, Sale, Store
-from .common import DomainError, lock_store, scoped
+from .common import DomainError, lock_store, scoped, units
 from .catalog_import import _key, _text
 from .documents import name_key, name_sizes
 from .inventory import quantity
@@ -178,7 +178,7 @@ def preview(store_id, rows, file_bytes):
         need[line['product_id']] = need.get(line['product_id'], 0) + line['record']
     for line in todo:
         if need[line['product_id']] > line['stock']:
-            line['error'] = f'Only {line["stock"]} {line["unit"]} recorded in stock but the till sold {need[line["product_id"]]}. Record the missing delivery or a stock count first.'
+            line['error'] = f'Only {units(line["stock"], line["unit"])} recorded in stock but the till sold {need[line["product_id"]]}. Record the missing delivery or a stock count first.'
     return {'rows': out, 'lines': lines, 'problems': len(problems), 'digest': digest, 'content': content, 'already_imported': already,
             'ready': len(todo), 'skipped': sum(1 for l in lines if not l['record']), 'reduced': sum(1 for l in todo if l['record'] < l['quantity']),
             'unreceipted': sum(1 for l in lines if not l['transaction'] and l.get('prior')),

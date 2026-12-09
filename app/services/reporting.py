@@ -45,7 +45,7 @@ def report(store_id, start=None, end=None):
         daily[day] += sale.quantity
     # Rank products by units sold (ties by name) for fastest/slowest lists.
     ranked = sorted(((by_id[k], v) for k,v in units.items()), key=lambda t:(-t[1], t[0].name))
-    active_ranked = [(p,q) for p,q in ranked if not p.archived]
+    active_ranked = [(p,q) for p,q in ranked if not p.archived and p.usage != "used"]  # supplies are used, never sold
     recs = recommendations(store_id)
     activity = db.session.execute(select(StockMovement, Product.name, Location.code, User.name).join(
         Product, Product.id == StockMovement.product_id).join(Location, Location.id == StockMovement.location_id).join(

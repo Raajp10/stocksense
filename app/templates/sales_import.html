@@ -31,7 +31,7 @@
 {% elif result.nothing_new %}<div class="alert alert-info">Everything in this report was already imported. Nothing new to record.{% if result.unreceipted %} If these really are separate sales (for example from a second till), tick the box below to record them in full.{% endif %}</div>
 {% elif result.unreceipted %}<div class="alert alert-info">This report has no receipt numbers, so StockSense compared it with earlier till imports for the same products and days and will record only what's new. If these are separate sales (for example from a second till), tick the box below to record every line in full.</div>
 {% elif result.problems %}<div class="alert alert-warning">Rows that can't be imported (not in your product list, or used in the store rather than sold) are skipped. Fix those and import them in a later report.</div>{% endif %}
-<div class="table-responsive"><table class="table table-sm align-middle">
+<div class="table-responsive"><table class="table table-sm align-middle sales-preview">
 <thead><tr><th>Day</th><th>Receipt</th><th>Product</th><th class="text-end">Sold</th><th class="text-end">Unit price</th><th class="text-end">Sales</th><th class="text-end">In stock now</th><th>Notes</th></tr></thead>
 <tbody>{% for l in result.lines %}<tr class="{{'table-danger' if l.error else 'table-secondary' if l.duplicate or l.covered else 'table-warning' if l.partial else ''}}">
 <td>{{l.day}}</td><td>{{l.transaction or '—'}}</td><td>{{l.product}}</td><td class="text-end">{{l.quantity}}{% if l.partial %}<small class="d-block">record {{l.record}}</small>{% endif %}</td><td class="text-end">{{l.unit_cents|price}}</td>
