@@ -1,0 +1,210 @@
+"""Sales history: mixed units, store-local date boundaries, revenue reconciliation (page = records = CSV = Overview),
+filters together, source, sorting, recent sales / view all, the way back, and duplicate-safe till imports."""
+import csv
+import io
+from datetime import date, datetime, timedelta, timezone
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+import pytest
+from sqlalchemy import select, func
+from app.extensions import db
+from app.models import Product, Sale, Operation
+from app.services.inventory import execute, quantity
+from app.services.reporting import report
+from app.services.sales_history import fmt_range, history
+from app.services.catalog_import import read_rows
+from app.services.sales_import import preview, apply
+from app.services.common import DomainError
+
+ZONE = ZoneInfo('America/Chicago')
+
+
+def today():
+    return datetime.now(ZONE).date()
+
+
+def at_local(day, hour, minute=0):
+    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=ZONE).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def carton(owner):
+    p = Product(store_id=1, supplier_id=1, sku='MLK-1L', name='Whole milk', unit='carton', cost_cents=100, price_cents=300, reorder_level=1)
+    db.session.add(p); db.session.commit()
+    execute(owner, 'receipt', dict(product_id=p.id, location_id=1, quantity=50, reason='Delivery'), uuid4().hex)
+    return p
+
+
+def sell(owner, product_id, qty, when=None, source=None, location=1):
+    if quantity(1, product_id, location) < qty:  # keep enough on the shelf for the test's sales
+        execute(owner, 'receipt', dict(product_id=product_id, location_id=location, quantity=20, reason='Top up'), uuid4().hex)
+    payload = dict(product_id=product_id, location_id=location, quantity=qty)
+    if source:
+        payload['source'] = source
+    result = execute(owner, 'sale', payload, uuid4().hex)
+    sale = db.session.scalar(select(Sale).where(Sale.operation_id == result['operation_id']))
+    if when:
+        sale.effective_at = when
+    db.session.commit()
+    return sale
+
+
+def csv_rows(response):
+    lines = response.get_data(as_text=True).splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith('Sale ID'))
+    return list(csv.DictReader(lines[start:]))
+
+
+def test_range_label_formats():
+    assert fmt_range(date(2026, 12, 2), date(2026, 12, 8)) == 'Dec 2–8, 2026'
+    assert fmt_range(date(2026, 11, 28), date(2026, 12, 4)) == 'Nov 28 – Dec 4, 2026'
+    assert fmt_range(date(2025, 12, 28), date(2026, 1, 3)) == 'Dec 28, 2025 – Jan 3, 2026'
+    assert fmt_range(date(2026, 12, 8), date(2026, 12, 8)) == 'Dec 8, 2026'
+
+
+def test_mixed_units_are_not_added_up(app, owner, signed_in):
+    milk = carton(owner)
+    sell(owner, 1, 2); sell(owner, milk.id, 3)
+    page = signed_in.get('/sales').get_data(as_text=True)
+    assert 'Products sold' in page and 'Items sold' not in page and '2 different units' in page
+    assert '3 cartons' in page and '2 units' in page and '5 units' not in page
+    only_milk = signed_in.get('/sales?q=whole').get_data(as_text=True)  # one unit: a total is meaningful again
+    assert 'Items sold' in only_milk and '3 cartons' in only_milk
+
+
+def test_store_timezone_boundaries_and_empty_period(app, owner, signed_in):
+    d = today() - timedelta(days=3)
+    late = sell(owner, 1, 1, at_local(d, 23, 30))   # still that local day
+    sell(owner, 1, 2, at_local(d + timedelta(days=1), 0, 30))  # next local day
+    data = history(1, {'start': d.isoformat(), 'end': d.isoformat()})
+    assert [r['sale'].id for r in data['rows']] == [late.id] and data['range_label'] == fmt_range(d, d)
+    empty = signed_in.get(f'/sales?start={(d - timedelta(days=30)).isoformat()}&end={(d - timedelta(days=20)).isoformat()}').get_data(as_text=True)
+    assert 'No sales match these dates' in empty and '$0.00' in empty
+
+
+def test_from_after_to_is_explained(app, signed_in):
+    page = signed_in.get(f'/sales?start={today().isoformat()}&end={(today() - timedelta(days=3)).isoformat()}', follow_redirects=True).get_data(as_text=True)
+    assert 'is later than To' in page and 'Showing the last 7 days instead' in page
+
+
+def test_today_and_last_7_days_include_today(app, owner, signed_in):
+    sell(owner, 1, 1)
+    page = signed_in.get('/sales').get_data(as_text=True)
+    assert 'includes today so far' in page and '“Last 7 days” and “Last 30 days” include today' in page
+    assert history(1, {})['summary']['sales'] == 1
+
+
+def test_revenue_uses_price_at_sale_and_reconciles_with_records_csv_and_overview(app, owner, signed_in):
+    milk = carton(owner)
+    sell(owner, 1, 2); sell(owner, milk.id, 4)
+    milk.price_cents = 999; db.session.commit()  # later price change must not rewrite history
+    data = history(1, {})
+    saved = db.session.scalar(select(func.sum(Sale.quantity * Sale.price_cents)).where(Sale.store_id == 1))
+    assert data['summary']['revenue'] == saved == 2 * 550 + 4 * 300
+    rows = csv_rows(signed_in.get('/sales/export.csv'))
+    assert round(sum(float(r['Amount']) for r in rows) * 100) == saved and len(rows) == data['summary']['sales'] == 2
+    assert report(1, data['filters']['start'].isoformat(), data['filters']['end'].isoformat())['revenue'] == saved
+    page = signed_in.get('/sales').get_data(as_text=True)
+    assert '$23.00' in page and 'before tax' in page and "doesn't record discounts or refunds" in page
+
+
+def test_filters_work_together_on_cards_breakdown_recent_and_csv(app, owner, signed_in):
+    milk = carton(owner)
+    sell(owner, 1, 1, source='scan'); sell(owner, 1, 2); sell(owner, milk.id, 3, source='scan')
+    data = history(1, {'source': 'scan'})
+    assert data['summary']['sales'] == 2 and {r['source'] for r in data['rows']} == {'scan'}
+    both = history(1, {'source': 'scan', 'q': 'oat'})
+    assert [r['sale'].quantity for r in both['rows']] == [1] and both['summary']['revenue'] == 550
+    page = signed_in.get('/sales?source=manual&q=oat').get_data(as_text=True)
+    assert '$11.00' in page and 'Whole milk' not in page
+    rows = csv_rows(signed_in.get('/sales/export.csv?source=scan&q=oat'))
+    assert [(r['Product'], r['Quantity'], r['Source']) for r in rows] == [('Oat milk', '1', 'Scan')]
+    focus = signed_in.get(f'/sales?product={milk.id}').get_data(as_text=True)
+    assert 'Sales of Whole milk' in focus and '← All products' in focus and 'Oat milk</strong>' not in focus
+
+
+def test_breakdown_sorts_by_revenue_or_quantity(app, owner, signed_in):
+    milk = carton(owner)
+    sell(owner, 1, 2)            # $11.00, 2 units
+    sell(owner, milk.id, 3)      # $9.00, 3 cartons
+    by_revenue = [p['product'].name for p in history(1, {})['products']]
+    by_qty = [p['product'].name for p in history(1, {'sort': 'quantity'})['products']]
+    assert by_revenue == ['Oat milk', 'Whole milk'] and by_qty == ['Whole milk', 'Oat milk']
+
+
+def test_recent_sales_view_all_and_the_way_back(app, owner, signed_in):
+    for _ in range(12):
+        sell(owner, 1, 1)
+    page = signed_in.get('/sales?q=oat').get_data(as_text=True)
+    assert 'Recent sales' in page and '10 of ' in page and 'View all' in page
+    all_page = signed_in.get('/sales/all?q=oat').get_data(as_text=True)
+    assert all_page.count('Transaction #') >= 8 and '← Sales history' in all_page
+    op = db.session.scalar(select(Sale.operation_id).limit(1))
+    tx = signed_in.get(f'/scan/transactions/{op}?back=sales').get_data(as_text=True)
+    assert 'href="/sales?q=oat">← Sales history' in tx
+
+
+def test_staff_cannot_see_sales_history(app, client):
+    client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
+    for path in ('/sales', '/sales/all', '/sales/export.csv'):
+        assert client.get(path).status_code in (302, 403), path
+
+
+# ---- till imports: duplicates ----
+
+def till(rows):
+    text = '\n'.join(','.join(map(str, r)) for r in rows) + '\n'
+    return text.encode()
+
+
+def run_import(owner, data, name='till.csv', confirm_overlap=False):
+    result = preview(1, read_rows(data, name), data)
+    todo = [l for l in result['lines'] if 'error' not in l and 'duplicate' not in l]
+    if result['blocked']:
+        return result, None
+    return result, apply(owner, todo, result['digest'], [1, 2], content=result['content'], filename=name, confirm_overlap=confirm_overlap)
+
+
+def test_receipt_ids_make_repeated_and_overlapping_imports_safe(app, owner):
+    d = (today() - timedelta(days=1)).isoformat()
+    first = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, 'R-2', 'Oat milk', 2, '11.00']])
+    result, out = run_import(owner, first)
+    assert result['ready'] == 2 and out == {'lines': 2, 'skipped': 0, 'units': 3, 'revenue_cents': 1650}
+    stock = quantity(1, 1)
+    again, out = run_import(owner, first)  # exactly the same file
+    assert again['blocked'] and out is None
+    # an overlapping export: R-2 again plus a new receipt R-3
+    overlap = till([['Receipt #', 'Date', 'Item', 'Qty', 'Gross Sales'], ['R-2', d, 'Oat milk', 2, '11.00'], ['R-3', d, 'Oat milk', 1, '5.50']])
+    result, out = run_import(owner, overlap)
+    assert result['skipped'] == 1 and result['ready'] == 1 and out['lines'] == 1
+    assert quantity(1, 1) == stock - 1
+    assert db.session.scalar(select(func.sum(Sale.quantity * Sale.price_cents)).where(Sale.store_id == 1)) == 1650 + 550
+
+
+def test_resaved_file_without_ids_is_refused_and_same_day_overlap_needs_confirmation(app, owner):
+    d = (today() - timedelta(days=1)).isoformat()
+    original = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 2, '11.00']])
+    run_import(owner, original)
+    resaved = till([['Item', 'Qty', 'Gross Sales', 'Date'], ['Oat milk', 2, '11.00', d], ['', '', '', '']])  # other bytes, same sales
+    result, out = run_import(owner, resaved)
+    assert result['already_imported'] and out is None
+    different = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 1, '5.50']])
+    result, _ = preview(1, read_rows(different, 'b.csv'), different), None
+    assert result['overlaps'] == 1
+    with pytest.raises(DomainError):
+        run_import(owner, different)
+    _, out = run_import(owner, different, confirm_overlap=True)
+    assert out['lines'] == 1
+    assert db.session.scalar(select(func.count(Sale.id)).where(Sale.store_id == 1)) == 2
+
+
+def test_import_page_reports_imported_skipped_and_failed(app, owner, signed_in):
+    d = (today() - timedelta(days=1)).isoformat()
+    data = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-9', 'Oat milk', 1, '5.50'], [d, 'R-9', 'Mystery item', 1, '2.00']])
+    page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(data), 'day.csv')}, content_type='multipart/form-data').get_data(as_text=True)
+    assert '1</strong> line ready to import' in page and '0</strong> already imported' in page and '1</strong> row failed' in page
+    token = page.split('name="token" value="')[1].split('"')[0]
+    done = signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': 1}, follow_redirects=True).get_data(as_text=True)
+    assert 'Imported 1 line from day.csv' in done and '1 row failed' in done and 'Imported' in done and 'receipt R-9' in done
+    repeat = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(data), 'day.csv')}, content_type='multipart/form-data').get_data(as_text=True)
+    assert 'already imported' in repeat and 'Record 1 sales line' not in repeat
+    assert db.session.scalar(select(func.count(Operation.id)).where(Operation.store_id == 1, Operation.token.like('pos-tx-%'))) == 1

@@ -1,0 +1,12 @@
+{# _sales_rows.html: individual sales (recent list and View all). Each opens its transaction; the way back keeps the filters. -#}
+<div class="table-responsive"><table class="table sales-rows"><thead><tr><th>Date and time</th><th>Product</th><th>Quantity</th><th>Price</th><th>Amount</th><th>Source</th><th>Reference</th></tr></thead><tbody>
+{% for r in (shown if shown is defined else recent) %}<tr>
+  <td data-label="When">{{r.sale.effective_at|localtime(zone)}}</td>
+  <td data-label="Product">{{r.product.name}}<small>{{r.product.sku}}</small></td>
+  <td data-label="Quantity">{{r.sale.quantity|units(r.product.unit)}}</td>
+  <td data-label="Price">{{r.sale.price_cents|money}}</td>
+  <td data-label="Amount"><strong>{{r.amount|money}}</strong></td>
+  <td data-label="Source"><span class="badge sales-src sales-src-{{r.source}}">{{r.source_label}}</span></td>
+  <td data-label="Reference"><a href="{{url_for('scanner.transaction',ident=r.op.id,back='sales')}}">{{r.reference}}</a><small>{{r.location.code}} · {{r.user.name}}</small></td>
+</tr>{% endfor %}
+</tbody></table></div>

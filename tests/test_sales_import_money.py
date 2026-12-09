@@ -6,7 +6,7 @@ import pytest
 from openpyxl import Workbook
 from sqlalchemy import select, func
 from app.extensions import db
-from app.models import Product, Sale, Location, Operation
+from app.models import Product, Sale, Location
 from app.services.catalog_import import read_rows
 from app.services.common import DomainError
 from app.services.inventory import quantity, reconciliation
@@ -38,7 +38,7 @@ def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, own
     result = preview(1, read_rows(SQUARE, 'square.csv'), SQUARE)
     shelf, back = locs()  # shelf (3 units) first, then backroom (5)
     out = apply(owner, result['lines'], result['digest'], [shelf, back])
-    assert out == {'lines': 1, 'units': 3, 'revenue_cents': 1650}
+    assert out == {'lines': 1, 'skipped': 0, 'units': 3, 'revenue_cents': 1650}
     oat = db.session.scalar(select(Product).where(Product.store_id == 1))
     assert quantity(1, oat.id, shelf) == 0 and quantity(1, oat.id, back) == 5
     sale = db.session.scalar(select(Sale).order_by(Sale.id.desc()))
@@ -82,10 +82,10 @@ def test_sales_import_pages_are_owner_only_and_work_end_to_end(app, client, sign
     page = signed_in.get('/sales/import')
     assert page.status_code == 200 and b'Import till sales' in page.data
     preview_page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(SQUARE), 'square.csv')}, content_type='multipart/form-data')
-    assert b'Record 3 units sold' in preview_page.data and b'Blueberry muffin' in preview_page.data
+    assert b'Record 1 sales line' in preview_page.data and b'1</strong> line ready to import' in preview_page.data and b'Blueberry muffin' in preview_page.data
     token = preview_page.data.split(b'name="token" value="')[1].split(b'"')[0].decode()
     done = signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': locs()[1]}, follow_redirects=True)
-    assert b'Recorded 3 units sold' in done.data
+    assert b'Imported 1 line from square.csv' in done.data and b'Skipped 0 already-imported lines' in done.data
     oat = db.session.scalar(select(Product).where(Product.store_id == 1))
     assert quantity(1, oat.id, locs()[1]) == 2  # backroom chosen first
     signed_in.post('/logout'); client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
@@ -130,10 +130,10 @@ def test_sales_history_lists_sales_and_links_import(app, signed_in):
     signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': locs()[1]})
     page = signed_in.get('/sales').get_data(as_text=True)
     assert 'Sales history' in page and 'Import sales from till' in page and 'Download CSV' in page
-    assert 'Oat milk' in page and 'Each sale' in page
+    assert 'Oat milk' in page and 'Recent sales' in page and 'Imported' in page and 'square.csv' in page
     assert 'href="/sales" aria-current="page"' in page  # sidebar marks Sales history as current
     assert signed_in.get('/sales?start=2026-13-01').status_code == 200  # bad date -> message, default range
-    assert 'No sales in these dates' in signed_in.get('/sales?start=2001-01-01&end=2001-01-02').get_data(as_text=True)
+    assert 'No sales match these dates' in signed_in.get('/sales?start=2001-01-01&end=2001-01-02').get_data(as_text=True)
 
 
 def test_grouped_sidebar_for_owner_and_staff(app, client, signed_in):

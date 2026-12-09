@@ -111,6 +111,8 @@ def build_review(actor, kind, form):
             raise DomainError('Choose why the stock is being thrown away.')
         values['reason'] = category + (' — ' + reason if reason else '')
     p, loc, dest = _validate(actor, kind, values)
+    if kind == 'sale':
+        values['source'] = 'scan'  # Sales history shows where each sale came from
     changes, expected = [], {}
     for place, delta in [(loc, -values['quantity'] if kind != 'receipt' else values['quantity'])] + (
             [(dest, values['quantity'])] if kind == 'transfer' else []):

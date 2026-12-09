@@ -2,7 +2,8 @@
 import json
 from pathlib import Path
 from uuid import uuid4
-from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort
+from datetime import timedelta
+from flask import Blueprint, render_template, request, redirect, url_for, flash, current_app, abort, session
 from flask_login import current_user
 from sqlalchemy import select
 from .extensions import db
@@ -41,8 +42,9 @@ def upload():
             result = preview(current_user.store_id, read_rows(data, file.filename), data)
             token = uuid4().hex
             _pending(token).write_text(json.dumps({'store_id': current_user.store_id, 'user_id': current_user.id,
-                                                   'filename': file.filename[:200], 'digest': result['digest'],
-                                                   'lines': [l for l in result['lines'] if 'error' not in l]}))
+                                                   'filename': file.filename[:200], 'digest': result['digest'], 'content': result['content'],
+                                                   'failed': result['problems'], 'skipped': result['skipped'],
+                                                   'lines': [l for l in result['lines'] if 'error' not in l and 'duplicate' not in l]}))
             return render_template('sales_import.html', result=result, token=token, filename=file.filename, locations=_locations())
         except DomainError as exc:
             fail(exc)
@@ -66,46 +68,86 @@ def confirm():
     except (ValueError, IndexError):
         pass
     try:
-        result = apply(current_user, pending['lines'], pending['digest'], order)
+        result = apply(current_user, pending['lines'], pending['digest'], order, content=pending.get('content'),
+                       filename=pending['filename'], confirm_overlap=request.form.get('confirm_overlap') == 'yes')
         path.unlink(missing_ok=True)
-        flash(f"Recorded {result['units']} unit{'' if result['units'] == 1 else 's'} sold ({result['revenue_cents'] / 100:,.2f} in sales) from {pending['filename']}. "
-              "Stock and reorder suggestions are updated.", 'success')
-        return redirect(url_for('dashboard.index'))
+        skipped = result['skipped'] + pending.get('skipped', 0)
+        failed = pending.get('failed', 0)
+        flash(f"Imported {result['lines']} line{'' if result['lines'] == 1 else 's'} from {pending['filename']}: "
+              f"{result['revenue_cents'] / 100:,.2f} in sales. Skipped {skipped} already-imported line{'' if skipped == 1 else 's'}; "
+              f"{failed} row{'' if failed == 1 else 's'} failed (not matched). Stock and reorder suggestions are updated.", 'success')
+        days = sorted(l['day'] for l in pending['lines'])
+        return redirect(url_for('sales_import.history', start=days[0], end=days[-1], source='imported'))
     except DomainError as exc:
         fail(exc)
         return redirect(url_for('sales_import.upload'))
 
 
+def _remember():
+    """Keep the current filters so the way back from a sale (and from View all) lands on the same view."""
+    session['sales_query'] = request.query_string.decode()[:500]
+
+
+def sales_list_url():
+    query = session.get('sales_query', '')
+    return url_for('sales_import.history') + (f'?{query}' if query else '')
+
+
+@sales_import.app_context_processor
+def _sales_link():
+    return dict(sales_list_url=sales_list_url)
+
+
 @sales_import.get('/sales')
 @owner_required
 def history():
-    """Owner: sales history for chosen dates (default last 7 days) - totals, per product, and each sale."""
-    from datetime import datetime, timedelta
+    """Owner: sales for chosen dates - revenue, number of sales, products sold, breakdown and recent sales."""
+    from .services.sales_history import history as build, SOURCES, SORTS, RECENT, fmt_date
+    data = build(current_user.store_id, request.args)
+    for e in data['errors']:
+        flash(e, 'warning')
+    _remember()
+    return render_template('sales_history.html', **data, sources=SOURCES, sorts=SORTS, recent=data['rows'][:RECENT],
+                           fmt_date=fmt_date, timedelta=timedelta)
+
+
+@sales_import.get('/sales/all')
+@owner_required
+def all_sales():
+    """Every sale behind the page's totals, same filters, 100 per page."""
+    from .services.sales_history import history as build, SOURCES, fmt_date
+    data = build(current_user.store_id, request.args)
+    _remember()
+    page = max(1, request.args.get('page', 1, type=int))
+    pages = max(1, -(-len(data['rows']) // 100))
+    page = min(page, pages)
+    return render_template('sales_all.html', **data, sources=SOURCES, page=page, pages=pages,
+                           shown=data['rows'][(page - 1) * 100:page * 100], fmt_date=fmt_date)
+
+
+@sales_import.get('/sales/export.csv')
+@owner_required
+def export():
+    """CSV of exactly what the page shows (same dates, search, source and product), one row per sale."""
+    from .routes import csv_response
+    from .services.sales_history import history as build, SOURCES, fmt_range
+    data = build(current_user.store_id, request.args)
+    if data['errors']:
+        abort(400)
+    f = data['filters']
+    scope = [fmt_range(f['start'], f['end']) + f' ({data["zone"]} dates, both days included)']
+    if f['q']: scope.append(f'search “{f["q"]}”')
+    if f['source']: scope.append(f'source {SOURCES[f["source"]]}')
+    if data['focus']: scope.append(f'product {data["focus"]["product"].name}')
+    notes = ['Sales history: ' + ', '.join(scope) + '.',
+             f'{data["summary"]["sales"]} sales, revenue {data["summary"]["revenue"] / 100:.2f}.',
+             'Revenue = quantity × the selling price saved on each sale, before tax. Discounts and refunds are not recorded.']
     from zoneinfo import ZoneInfo
-    from .models import Product, Sale, Store, User
-    from .services.reorder import utc_bounds
-    store = db.session.get(Store, current_user.store_id)
-    today = datetime.now(ZoneInfo(store.timezone)).date()
-    try:
-        start = datetime.strptime(request.args['start'], '%Y-%m-%d').date() if request.args.get('start') else today - timedelta(days=6)
-        end = datetime.strptime(request.args['end'], '%Y-%m-%d').date() if request.args.get('end') else today
-        if end < start or (end - start).days > 366:
-            raise DomainError('Choose a start date before the end date, at most a year apart.')
-    except (ValueError, DomainError) as exc:
-        flash(str(exc) if isinstance(exc, DomainError) else 'Enter valid dates.', 'danger')
-        start, end = today - timedelta(days=6), today
-    lo, hi = utc_bounds(start, end + timedelta(days=1), store.timezone)
-    sales = db.session.execute(select(Sale, Product, Location.code, User.name)
-        .join(Product, (Product.id == Sale.product_id) & (Product.store_id == Sale.store_id))
-        .join(Location, (Location.id == Sale.location_id) & (Location.store_id == Sale.store_id))
-        .join(User, (User.id == Sale.actor_id) & (User.store_id == Sale.store_id))
-        .where(Sale.store_id == store.id, Sale.effective_at >= lo, Sale.effective_at < hi)
-        .order_by(Sale.effective_at.desc(), Sale.id.desc())).all()
-    by_product = {}
-    for sale, product, _, _ in sales:
-        row = by_product.setdefault(product.id, {'product': product, 'units': 0, 'revenue': 0})
-        row['units'] += sale.quantity; row['revenue'] += sale.quantity * sale.price_cents
-    products = sorted(by_product.values(), key=lambda r: (-r['revenue'], r['product'].name))
-    return render_template('sales_history.html', start=start, end=end, today=today, timezone=store.timezone, timedelta=timedelta,
-        sales=sales[:300], total_sales=len(sales), products=products,
-        units=sum(r['units'] for r in products), revenue=sum(r['revenue'] for r in products))
+    from datetime import timezone as tz
+    def local(dt):
+        return dt.replace(tzinfo=tz.utc).astimezone(ZoneInfo(data['zone'])).strftime('%Y-%m-%d %H:%M')
+    return csv_response('sales-history', ['Sale ID', f'Date and time ({data["zone"]})', 'SKU', 'Product', 'Quantity', 'Unit',
+                                         'Unit price', 'Amount', 'Source', 'Reference', 'Location', 'Recorded by'],
+        [[r['sale'].id, local(r['sale'].effective_at), r['product'].sku, r['product'].name, r['sale'].quantity, r['product'].unit,
+          f"{r['sale'].price_cents / 100:.2f}", f"{r['amount'] / 100:.2f}", r['source_label'], r['reference'],
+          r['location'].code, r['user'].name] for r in data['rows']], notes=notes)

@@ -395,3 +395,19 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 .sup-activity{padding-left:18px;margin:0}.sup-activity>li{margin-bottom:10px}.sup-activity ul{margin:4px 0 0;padding-left:18px;font-size:13px}
 .sup-effects li{margin-bottom:6px}
 @media(max-width:700px){.sup-table thead{display:none}.sup-table,.sup-table tbody,.sup-table tr,.sup-table td{display:block;width:100%}.sup-table tr{border-bottom:1px solid var(--line);padding:12px 0}.sup-table tr:last-child{border-bottom:0}.sup-table td{border:0;padding:3px 0}.sup-table td:empty{display:none}.sup-actions{text-align:left;padding-top:8px!important}.sup-list-panel .table-responsive{overflow:visible}.sup-detail-grid{grid-template-columns:1fr}.sup-facts{grid-template-columns:1fr}.sup-facts dt{margin-top:6px}}
+/* Sales history */
+.sales-filter{align-items:flex-start}.sales-filter label{margin:0}.sales-filter>.btn{margin-top:22px}.sales-filter .quick-ranges{margin-top:30px}
+.date-echo{display:block;margin-top:4px;font-size:12px;color:var(--muted);min-height:16px}
+.sales-range{margin-top:14px}
+.sales-sort{display:flex;gap:12px;font-size:13px;color:var(--muted);align-items:center}.sales-sort a[aria-current]{font-weight:600;color:var(--ink)}
+.sales-products tfoot td{border-bottom:0;padding-top:14px}.sales-products tr.is-focus{background:#f3f6ec}
+.sales-rows td small{display:block}
+.sales-src{font-weight:500}.sales-src-imported{background:#e2ebf3;color:#2f5274}.sales-src-scan{background:#edf3e9;color:#3f6b3f}.sales-src-manual{background:#f1efe6;color:#6b6250}
+.sales-pages{display:flex;gap:18px;justify-content:center;margin-top:16px;font-size:13px}
+.sales-result{display:flex;gap:10px;flex-wrap:wrap;margin:4px 0 14px}.sales-result span{background:#f3f5ec;border-radius:7px;padding:6px 10px;font-size:13px}
+@media(max-width:700px){.sales-filter>.btn{margin-top:0}.sales-filter .quick-ranges{margin-top:4px}
+.sales-rows thead{display:none}.sales-rows,.sales-rows tbody,.sales-rows tr,.sales-rows td{display:block;width:100%}
+.sales-rows tr{border-bottom:1px solid var(--line);padding:8px 0}.sales-rows td{border:0;padding:2px 0;display:flex;justify-content:space-between;gap:10px;text-align:right}
+.sales-rows td::before{content:attr(data-label);color:var(--muted);font-size:12px;text-align:left}.sales-rows td small{display:inline;margin-left:6px}
+.sales-sort{flex-wrap:wrap}
+.sales-products th:nth-child(3),.sales-products td:nth-child(3){display:none}.sales-products td,.sales-products th{padding-left:6px;padding-right:6px}.sales-products .product-cell img{width:32px;height:32px}}

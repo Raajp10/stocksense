@@ -50,7 +50,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `suppliers.py` | Suppliers (owner): list with search and Active/Archived, separate Add and Edit pages (unsaved-changes warning), detail page (contacts, lead time, products, open and recent orders, activity), logo or initials, archive with an explanation first, restore | `/suppliers`, `/suppliers/new`, `/suppliers/<id>`, `/suppliers/<id>/edit`, `/suppliers/<id>/archive` |
 | `purchasing.py` | Purchase order pages: list (search, supplier, status and inclusive date filters remembered for “← Purchase orders”), new manual order, order detail (edit, review & approve with a signed review, mark ordered, revise, cancel, receive accepted quantities, duplicate) | `/orders`, `/orders/new`, `/orders/<id>` |
 | `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
-| `sales_import.py` | Sales history (totals, by product, each sale) and till-report import: upload, preview, record | `/sales`, `/sales/import` |
+| `sales_import.py` | Sales history routes (page, View all, CSV) and till-report import: upload, preview (receipt duplicates, overlaps), record | `/sales`, `/sales/all`, `/sales/export.csv`, `/sales/import` |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
 | `seed_images/` | Product photos used by the demo seed (`<SKU>.jpg`) | |
 | `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |
@@ -71,6 +71,8 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `order_list.py` | Purchase order list rules: filters, sorting (most recent activity by default), Overdue only when a confirmed date passed with units outstanding, Incomplete estimate when a cost is missing, the next action per status and role |
 | `order_activity.py` | Order version check (stale edits refused), activity log entries, estimates |
 | `suppliers.py` (services) | Supplier form validation (name required, email format, 0–365 days; blank lead/safety = store default 3/2), likely-duplicate names (warned, never merged), the activity log, what archiving affects |
+| `sales_history.py` | One filter set (dates, search, source, product, sort) drives the cards, by-product breakdown, rows and CSV; no total across mixed units; revenue = quantity × saved sale price, before tax |
+| `sales_import.py` (services) | Till report parsing; receipt-number tokens so a re-import skips recorded receipts; whole-file duplicate refusal; same-day overlap needs confirmation |
 | `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |
 | `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |
 | `scan.py` | QR payload, SKU or package **barcode** → product; barcode check-digit validation |

@@ -553,8 +553,11 @@ def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
     page.get_by_label('CSV or Excel file').set_input_files(str(tmp_path/'square.csv'))
     page.get_by_role('button',name='Preview sales').click()
     expect(page.get_by_text('Blueberry muffin')).to_be_visible()
-    page.get_by_role('button',name='Record 2 units sold').click()
-    expect(page.get_by_role('alert')).to_contain_text('Recorded 2 units sold')
+    page.get_by_role('button',name='Record 1 sales line').click()
+    expect(page.get_by_role('alert')).to_contain_text('Imported 1 line')
+    expect(page.get_by_role('heading',name='Sales history')).to_be_visible()  # lands on what was just imported
+    expect(page.get_by_label('Source')).to_have_value('imported')
+    page.goto(live_url+'/')
     expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
     expect(page.get_by_text('Gross profit')).to_be_visible()
 
@@ -672,3 +675,33 @@ def test_purchase_order_list_filters_return_and_mobile_cards(page,live_url,app):
     page.set_viewport_size({'width':390,'height':844});page.reload()
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     expect(page.locator('.po-list thead')).to_be_hidden()  # cards, not a sideways-scrolling table
+
+
+def test_sales_history_filters_product_drilldown_view_all_and_back(page,live_url,app):
+    from uuid import uuid4
+    from app.models import User
+    from app.services.inventory import execute
+    with app.app_context():
+        owner=db.session.get(User,1)
+        execute(owner,'receipt',dict(product_id=1,location_id=1,quantity=20,reason='Top up'),uuid4().hex)
+        for i in range(12):
+            execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1,source='scan' if i%2 else None),uuid4().hex)
+    login(page,live_url)
+    page.goto(live_url+'/sales')
+    expect(page.get_by_text('Products sold').or_(page.get_by_text('Items sold'))).to_be_visible()
+    page.get_by_label('Source').select_option('scan')  # applies immediately
+    expect(page.locator('.stat').nth(2)).to_contain_text('6')
+    page.get_by_label('Product',exact=True).fill('oat');page.get_by_label('Product',exact=True).press('Enter')
+    expect(page.locator('#start-echo')).to_contain_text(',')
+    page.get_by_role('link',name='Show the sales behind Oat milk').click()
+    expect(page.get_by_role('heading',name='Sales of Oat milk')).to_be_visible()
+    page.get_by_role('link',name='Transaction #',exact=False).first.click()
+    page.get_by_role('link',name='← Sales history').click()
+    expect(page.get_by_label('Source')).to_have_value('scan');expect(page.get_by_label('Product',exact=True)).to_have_value('oat')
+    page.goto(live_url+'/sales')
+    page.get_by_role('link',name='View all',exact=False).click()
+    expect(page.get_by_role('heading',name='All sales',exact=False)).to_be_visible()
+    page.set_viewport_size({'width':390,'height':844})
+    for path in ['/sales','/sales/all']:
+        page.goto(live_url+path)
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path

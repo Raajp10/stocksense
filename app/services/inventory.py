@@ -122,6 +122,7 @@ def execute(actor, kind, payload, token):
                 move(actor, op, product, source, -qty if kind == "sale" else qty,
                      reason or ("Recorded sale" if kind == "sale" else "Opening balance"))
                 if kind == "sale":
+                    result["source"] = "scan" if payload.get("source") == "scan" else "manual"
                     db.session.add(Sale(store_id=actor.store_id, product_id=product.id,
                         location_id=source, quantity=qty, price_cents=product.price_cents,
                         actor_id=actor.id, operation_id=op.id))
