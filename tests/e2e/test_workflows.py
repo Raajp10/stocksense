@@ -160,11 +160,12 @@ def test_ean13_barcode_decoder_with_synthetic_video(page,live_url,app,native):
 def test_owner_catalog_photo_location_and_staff_setup(page,live_url,tmp_path):
     from PIL import Image
     login(page,live_url)
-    page.goto(live_url+'/manage/suppliers')
-    page.get_by_label('Name',exact=True).fill('New supplier')
-    page.get_by_label('Contact').fill('hello@supplier.test')
-    page.get_by_role('button',name='Save supplier').click()
-    expect(page.get_by_text('Saved successfully.')).to_be_visible()
+    page.goto(live_url+'/suppliers')
+    page.get_by_role('link',name='+ Add supplier').click()
+    page.get_by_label('Name').fill('New supplier')
+    page.get_by_label('Email').fill('hello@supplier.test')
+    page.get_by_role('button',name='Create supplier').click()
+    expect(page.get_by_text('Added New supplier.')).to_be_visible()
     page.goto(live_url+'/manage/locations')
     page.get_by_label('Name',exact=True).fill('Endcap shelf')
     page.get_by_label('Code',exact=True).fill('E-01')
@@ -596,3 +597,48 @@ def test_stock_locations_pick_search_and_move(page,live_url):
     expect(page.locator('[data-loc-group="1"] .stock-card:visible .stock-card-qty')).to_contain_text('5 units')
     expect(page.locator('[data-loc-group="2"] .stock-card:visible .stock-card-qty')).to_contain_text('3 units')
     assert 'q=Oat+milk' in page.url  # selection and search kept after saving
+
+
+def test_suppliers_list_add_edit_unsaved_warning_and_archive(page,live_url,app,tmp_path):
+    from PIL import Image
+    login(page,live_url)
+    page.goto(live_url+'/suppliers')
+    expect(page.get_by_role('heading',name='Suppliers')).to_be_visible()
+    expect(page.locator('form input[name=name]')).to_have_count(0)  # list first, no permanent add form
+    page.get_by_role('link',name='+ Add supplier').click()
+    expect(page.get_by_role('heading',name='Add supplier')).to_be_visible()
+    expect(page.get_by_label('Lead time (days)')).to_have_value('')
+    page.get_by_label('Name').fill('Harbor Greens')
+    page.get_by_label('Email').fill('orders@harbor.test')
+    page.get_by_label('Lead time (days)').fill('6')
+    logo=tmp_path/'logo.png';Image.new('RGB',(80,80),'orange').save(logo)
+    page.get_by_label('Upload a logo').set_input_files(str(logo))
+    page.get_by_role('button',name='Create supplier').click()
+    expect(page.get_by_role('heading',name='Harbor Greens')).to_be_visible()
+    expect(page.get_by_role('link',name='orders@harbor.test')).to_have_attribute('href','mailto:orders@harbor.test')
+    page.reload();expect(page.get_by_text('6 days lead time')).to_be_visible()
+    page.get_by_role('link',name='Edit',exact=True).click()
+    expect(page.get_by_role('heading',name='Edit Harbor Greens')).to_be_visible()
+    page.get_by_label('Lead time (days)').fill('9')
+    expect(page.get_by_text('Unsaved changes')).to_be_visible()
+    page.once('dialog',lambda d:d.accept())
+    page.get_by_role('link',name='Cancel').click()
+    expect(page).to_have_url(live_url+'/suppliers')
+    page.get_by_role('link',name='Open Harbor Greens').click()
+    expect(page.get_by_text('6 days lead time')).to_be_visible()  # cancelled edit changed nothing
+    page.get_by_role('link',name='Edit',exact=True).click()
+    page.get_by_label('Lead time (days)').fill('9')
+    page.get_by_role('button',name='Save changes').click()
+    expect(page.get_by_text('Lead time (days): 6 → 9')).to_be_visible()
+    page.get_by_role('link',name='Archive…').click()
+    expect(page.get_by_text('no new purchase orders can be created')).to_be_visible()
+    page.get_by_role('button',name='Archive supplier').click()
+    expect(page.get_by_role('alert')).to_contain_text('Archived Harbor Greens')
+    page.get_by_role('link',name='Archived').click()
+    page.get_by_label('More actions for Harbor Greens').click()
+    page.get_by_role('button',name='Restore').click()
+    expect(page.get_by_role('alert')).to_contain_text('Restored Harbor Greens')
+    page.set_viewport_size({'width':390,'height':844})
+    for path in ['/suppliers','/suppliers/new','/suppliers/1','/suppliers/1/edit','/suppliers/1/archive']:
+        page.goto(live_url+path)
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path

@@ -14,7 +14,7 @@ def test_health_and_login_required(client):
     assert client.post('/login',data={'email':'missing@test.test','password':'wrong'}).status_code==200
 
 
-ROUTES=['/','/products','/products/new','/products/1','/products/1/edit','/products/1/label','/products/1/qr.png','/products/1/photo','/manage/suppliers','/manage/locations','/manage/staff','/locations','/scan','/scan?mode=sale','/inventory/sale?product_id=1','/inventory/receipt?product_id=1','/inventory/transfer?product_id=1','/refills','/counts','/reorder','/orders','/exports/inventory.csv','/exports/sales.csv','/exports/reorder.csv']
+ROUTES=['/','/products','/products/new','/products/1','/products/1/edit','/products/1/label','/products/1/qr.png','/products/1/photo','/suppliers','/suppliers/new','/suppliers/1','/suppliers/1/edit','/suppliers/1/archive','/manage/locations','/manage/staff','/locations','/scan','/scan?mode=sale','/inventory/sale?product_id=1','/inventory/receipt?product_id=1','/inventory/transfer?product_id=1','/refills','/counts','/reorder','/orders','/exports/inventory.csv','/exports/sales.csv','/exports/reorder.csv']
 
 def test_all_pages_render(signed_in):
     for path in ROUTES:
@@ -24,7 +24,7 @@ def test_all_pages_render(signed_in):
 
 def test_staff_and_cross_store_boundaries(client):
     client.post('/login',data={'email':'staff@test.test','password':'test-password'})
-    for path in ['/products/new','/products/1/edit','/manage/suppliers','/manage/locations','/manage/staff','/exports/inventory.csv','/exports/sales.csv','/exports/reorder.csv']:
+    for path in ['/products/new','/products/1/edit','/manage/suppliers','/suppliers','/suppliers/1','/manage/locations','/manage/staff','/exports/inventory.csv','/exports/sales.csv','/exports/reorder.csv']:
         assert client.get(path).status_code==403,path
     for path in ['/products/1/edit','/products/1/photo','/products/1/archive','/reorder','/refills']:
         assert client.post(path,data={}).status_code==403,path

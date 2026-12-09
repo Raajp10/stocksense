@@ -5,7 +5,7 @@ from flask_migrate import upgrade,downgrade,check
 from sqlalchemy import inspect,text
 from app import create_app
 from app.extensions import db
-from app.models import Store,Supplier
+from app.models import Store
 
 
 @pytest.mark.parametrize('revision',['b7c1d2e3f4a5','b7c3d9e1a2f4'])
@@ -15,15 +15,17 @@ def test_released_barcode_histories_merge_and_preserve_data(tmp_path,revision):
     with app.app_context():
         upgrade(directory=directory,revision=revision)
         store=Store(name='Migration fixture');db.session.add(store);db.session.flush()
-        supplier=Supplier(store_id=store.id,name='Supplier');db.session.add(supplier);db.session.flush()
-        # Plain SQL: today's Product model has columns this old schema doesn't have yet.
+        # Plain SQL: today's Supplier and Product models have columns this old schema doesn't have yet.
+        db.session.execute(text("INSERT INTO supplier (store_id,name,contact,email,phone,address,lead_time_days,safety_days,archived) "
+            "VALUES (:s,'Supplier','','','','',3,2,0)"),{'s':store.id})
+        supplier_id=db.session.scalar(text("SELECT max(id) FROM supplier"))
         db.session.execute(text("INSERT INTO product (store_id,supplier_id,sku,name,description,qr_token,barcode,category,unit,"
             "cost_cents,price_cents,reorder_level,created_at,archived) VALUES (:s,:p,'KEEP','Preserved item','','a'||hex(randomblob(15)),"
-            "'4006381333931','General','unit',0,0,0,CURRENT_TIMESTAMP,0)"),{'s':store.id,'p':supplier.id})
+            "'4006381333931','General','unit',0,0,0,CURRENT_TIMESTAMP,0)"),{'s':store.id,'p':supplier_id})
         db.session.commit();ident=db.session.scalar(text("SELECT id FROM product WHERE sku='KEEP'"))
         upgrade(directory=directory)
         assert db.session.scalar(text('SELECT barcode FROM product WHERE id=:i'),{'i':ident})=='4006381333931'
-        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='c5a8d3e1f6b2'  # latest revision (stock review rows)
+        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='e8b4f1c7a2d9'  # latest revision (supplier profiles)
         assert any('cost_cents' in c['sqltext'] for c in inspect(db.engine).get_check_constraints('product'))
         check(directory=directory)
         downgrade(directory=directory,revision=revision)

@@ -1,0 +1,7 @@
+{# _supplier.html: a supplier's identity (logo, or initials when there is no logo) for lists, detail and order pages. -#}
+{% macro supplier_avatar(s, size='') -%}
+{% if s.logo_key %}<img class="sup-avatar {{size}}" src="{{url_for('suppliers.logo',ident=s.id)}}" alt="">{% else %}<span class="sup-avatar sup-initials sup-c{{s.id % 6}} {{size}}" aria-hidden="true">{{s.initials}}</span>{% endif %}
+{%- endmacro %}
+{% macro supplier_identity(s, link=True) -%}
+<span class="sup-identity">{{supplier_avatar(s)}}{% if link and current_user.role=='owner' %}<a href="{{url_for('suppliers.detail',ident=s.id)}}">{{s.name}}</a>{% else %}<span>{{s.name}}</span>{% endif %}</span>
+{%- endmacro %}

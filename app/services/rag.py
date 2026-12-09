@@ -136,11 +136,11 @@ def collect(actor,question,context=None,prepared=None):
         locations='; '.join(f'{code} ({name}): {qty} {p.unit}' for qty,code,name in by_product.get(p.id,[])[:10] if qty)
         if locations: add(f'P{p.id}.locations',title+' location',url,f'{p.name} stock locations (up to 10 shown): {locations}.')
     for s in suppliers:
-        add(f'S{s.id}.lead',s.name+' supplier lead time','/manage/suppliers',f'Supplier {s.name}: configured lead time {s.lead_time_days} days and safety allowance {s.safety_days} days.')
-        add(f'S{s.id}.contact',s.name+' supplier contact email phone','/manage/suppliers',f'Supplier {s.name}: email {s.email or "not recorded"}; phone {s.phone or "not recorded"}; address {s.address or "not recorded"}.')
+        add(f'S{s.id}.lead',s.name+' supplier lead time',f'/suppliers/{s.id}',f'Supplier {s.name}: configured lead time {s.lead_time_days} days and safety allowance {s.safety_days} days.')
+        add(f'S{s.id}.contact',s.name+' supplier contact email phone',f'/suppliers/{s.id}',f'Supplier {s.name}: email {s.email or "not recorded"}; phone {s.phone or "not recorded"}; address {s.address or "not recorded"}.')
     if suppliers:
         best=min(suppliers,key=lambda s:(s.lead_time_days,s.name))
-        add('S.compare','supplier shortest fastest lead time comparison','/manage/suppliers',f'Among {len(suppliers)} retrieved active suppliers, {best.name} has the smallest configured lead time: {best.lead_time_days} days. This is a setting, not measured delivery performance.')
+        add('S.compare','supplier shortest fastest lead time comparison','/suppliers',f'Among {len(suppliers)} retrieved active suppliers, {best.name} has the smallest configured lead time: {best.lead_time_days} days. This is a setting, not measured delivery performance.')
     for order in db.session.scalars(select(PurchaseOrder).where(PurchaseOrder.store_id==actor.store_id).order_by(PurchaseOrder.id.desc()).limit(50)):
         supplier=supplier_map.get(order.supplier_id)
         add(f'O{order.id}',f'purchase order {order.id}',f'/orders/{order.id}',f'Purchase order #{order.id}: status {order.status}, supplier {supplier.name if supplier else "outside retrieval window or archived"}, created {order.created_at} UTC; approved {order.approved_at or "not recorded"} UTC; received {order.received_at or "not recorded"} UTC; {len(order.items)} product lines; recorded line cost {money(sum(line.quantity*line.cost_cents for line in order.items))}.')

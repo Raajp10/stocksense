@@ -32,7 +32,7 @@
       ('orders.reorder','Reorder assistant','↗',ep=='orders.reorder',{}),
       ('orders.order_list','Purchase orders','▤',ep in ('orders.order_list','orders.order_detail'),{}),
       ('imports.index','Receive deliveries','⇩',ep.startswith('imports.'),{})]
-      + ([('catalog.manage','Suppliers','☰',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='suppliers',{'entity':'suppliers'})] if owner else [])),
+      + ([('suppliers.list_suppliers','Suppliers','☰',ep.startswith('suppliers.'),{})] if owner else [])),
   ] + ([('Sales','$',[
       ('sales_import.history','Sales history','≡',ep=='sales_import.history',{}),
       ('sales_import.upload','Import sales','⇣',ep in ('sales_import.upload','sales_import.confirm'),{})])] if owner else []) %}

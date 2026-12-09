@@ -28,7 +28,7 @@ def test_open_wording_has_real_citations(app,owner,monkeypatch):
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
     result=answer(owner,'Tell me about my supplier lead times')
     assert 'configured lead time 3 days' in result['claims'][0]['text']
-    assert result['claims'][0]['url']=='/manage/suppliers'
+    assert result['claims'][0]['url']=='/suppliers/1'
     assert result['context']['rag_question']=='Tell me about my supplier lead times'
 
 

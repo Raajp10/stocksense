@@ -1,0 +1,21 @@
+{# supplier_archive.html: explain what archiving a supplier does before doing it. -#}
+{% extends 'base.html' %}{% from '_supplier.html' import supplier_avatar %}
+{% block content %}
+{% set s=supplier %}
+<a class="back-link" href="{{url_for('suppliers.detail',ident=s.id)}}">← {{s.name}}</a>
+<h1>Archive {{s.name}}?</h1>
+<section class="panel form-panel">
+  <h2>What happens</h2>
+  <ul class="sup-effects">
+    <li>It can't be chosen for new products, and no new purchase orders can be created for it.</li>
+    <li>{{effect.history}} past purchase order{{'s' if effect.history!=1}} stay{{'s' if effect.history==1}} in history, with this supplier's name.</li>
+    {% if effect.expected %}<li>{{effect.expected|length}} approved order{{'s' if effect.expected|length!=1}} still expected can be received as normal: {% for o in effect.expected %}<a href="{{url_for('orders.order_detail',ident=o.id)}}">#{{'%04d'|format(o.id)}}</a> ({{stages[o.id]}}){{', ' if not loop.last}}{% endfor %}.</li>{% endif %}
+    <li>You can restore it any time from Suppliers → Archived.</li>
+  </ul>
+  {% if effect.problems %}<div class="alert alert-warning" role="alert"><strong>Can't archive yet.</strong>{% for p in effect.problems %}<p class="mb-1">{{p}}</p>{% endfor %}
+    {% if effect.products %}<ul class="mb-1">{% for p in effect.products[:10] %}<li><a href="{{url_for('catalog.product_edit',ident=p.id)}}">{{p.name}}</a> ({{p.sku}})</li>{% endfor %}{% if effect.products|length>10 %}<li>and {{effect.products|length-10}} more</li>{% endif %}</ul>{% endif %}
+    {% if effect.drafts %}<ul class="mb-0">{% for o in effect.drafts %}<li><a href="{{url_for('orders.order_detail',ident=o.id)}}">Draft #{{'%04d'|format(o.id)}}</a></li>{% endfor %}</ul>{% endif %}</div>
+  <a class="btn btn-outline-secondary" href="{{url_for('suppliers.detail',ident=s.id)}}">Back to {{s.name}}</a>
+  {% else %}<form method="post" class="button-row"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-danger">Archive supplier</button><a class="btn btn-outline-secondary" href="{{url_for('suppliers.detail',ident=s.id)}}">Cancel</a></form>{% endif %}
+</section>
+{% endblock %}

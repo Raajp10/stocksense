@@ -1,0 +1,43 @@
+{# supplier_form.html: Add supplier / Edit <name>. Name is the only required field; address, safety days and notes sit under More details. -#}
+{% extends 'base.html' %}{% from '_supplier.html' import supplier_avatar %}
+{% block head %}<script defer src="{{url_for('static',filename='suppliers.js')}}"></script>{% endblock %}
+{% block content %}
+{% set v=values %}
+{% macro val(k) %}{{v[k] if k in v else (supplier[k] if supplier else '')}}{% endmacro %}
+{% macro err(k) %}{% if errors.get(k) %}<span class="sup-error" id="{{k}}-error">{{errors[k]}}</span>{% endif %}{% endmacro %}
+{% macro aria(k) %}{% if errors.get(k) %}aria-invalid="true" aria-describedby="{{k}}-error"{% endif %}{% endmacro %}
+<a class="back-link" href="{{url_for('suppliers.list_suppliers')}}">← Suppliers</a>
+<h1>{{'Edit '~supplier.name if supplier else 'Add supplier'}}</h1>
+{% if errors %}<div class="alert alert-danger" role="alert">Check the highlighted field{{'s' if errors|length>1}}. Nothing was saved.</div>{% endif %}
+{% if duplicates %}<div class="alert alert-warning sup-duplicate" role="alert"><strong>This looks like a supplier you already have.</strong>
+  <ul>{% for d in duplicates %}<li><a href="{{url_for('suppliers.detail',ident=d.id)}}">{{d.name}}</a>{{' (archived)' if d.archived}}{% if d.email %} · {{d.email}}{% endif %}</li>{% endfor %}</ul>
+  Suppliers are never merged automatically. Open the existing one, or confirm below that this is a different supplier.</div>{% endif %}
+<form class="panel form-panel sup-form" method="post" enctype="multipart/form-data" data-unsaved-guard novalidate>
+  <input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+  <p class="small muted">Fields marked <span class="sup-req" aria-hidden="true">*</span><span class="visually-hidden">required</span> are required.</p>
+  <div class="form-grid">
+    <label class="full">Name <span class="sup-req" aria-hidden="true">*</span><input class="form-control" name="name" maxlength="100" value="{{val('name')}}" required autocomplete="organization" {{aria('name')}}>{{err('name')}}</label>
+    <label>Contact person<input class="form-control" name="contact" maxlength="250" value="{{val('contact')}}" autocomplete="name" {{aria('contact')}}>{{err('contact')}}</label>
+    <label>Email<input class="form-control" type="email" name="email" maxlength="150" value="{{val('email')}}" autocomplete="email" {{aria('email')}}>{{err('email')}}</label>
+    <label>Phone<input class="form-control" type="tel" name="phone" maxlength="60" value="{{val('phone')}}" autocomplete="tel" {{aria('phone')}}>{{err('phone')}}</label>
+    <label>Lead time (days)<input class="form-control" type="number" name="lead_time_days" min="0" max="365" step="1" inputmode="numeric" value="{{val('lead_time_days')}}" placeholder="Store default: {{default_lead}}" aria-describedby="lead-help{{' lead_time_days-error' if errors.get('lead_time_days')}}" {{'aria-invalid=true' if errors.get('lead_time_days')}}>
+      <small id="lead-help">Typical days from placing an order to delivery.{% if not supplier %} Leave blank to use the store default ({{default_lead}} days).{% endif %}</small>{{err('lead_time_days')}}</label>
+  </div>
+  <fieldset class="sup-logo"><legend>Logo <span class="muted small">(optional)</span></legend>
+    <div class="sup-logo-row">{% if supplier %}{{supplier_avatar(supplier,'lg')}}{% endif %}
+      <label class="mb-0">{{'Replace logo' if supplier and supplier.logo_key else 'Upload a logo'}}<input class="form-control" type="file" name="logo" accept="image/jpeg,image/png,image/webp" aria-describedby="logo-help"></label>
+      {% if supplier and supplier.logo_key %}<label class="check"><input type="checkbox" name="remove_logo" value="yes"> Remove logo</label>{% endif %}</div>
+    <small id="logo-help">JPEG, PNG or WebP, up to 5 MB. Without a logo the supplier's initials are shown.</small></fieldset>
+  <details class="sup-more" {{'open' if supplier and (supplier.address or supplier.notes) or errors.get('address') or errors.get('notes') or errors.get('safety_days')}}><summary>More details: address, safety days, notes</summary>
+    <div class="form-grid mt-3">
+      <label class="full">Address<textarea class="form-control" name="address" maxlength="500" rows="2" autocomplete="street-address" {{aria('address')}}>{{val('address')}}</textarea>{{err('address')}}</label>
+      <label>Safety days<input class="form-control" type="number" name="safety_days" min="0" max="365" step="1" inputmode="numeric" value="{{val('safety_days')}}" placeholder="Store default: {{default_safety}}" aria-describedby="safety-help">
+        <small id="safety-help">Extra days of stock kept in case a delivery is late.{% if not supplier %} Blank uses the store default ({{default_safety}}).{% endif %}</small>{{err('safety_days')}}</label>
+      <label class="full">Notes<textarea class="form-control" name="notes" maxlength="1000" rows="3" placeholder="Ordering days, account number, minimum order…" {{aria('notes')}}>{{val('notes')}}</textarea>{{err('notes')}}</label>
+    </div></details>
+  {% if duplicates %}<label class="check sup-confirm-dup"><input type="checkbox" name="confirm_duplicate" value="yes" required> This is a different supplier; {{'save' if supplier else 'create'}} it anyway</label>{% endif %}
+  <div class="button-row"><button class="btn btn-primary">{{'Save changes' if supplier else 'Create supplier'}}</button>
+    <a class="btn btn-outline-secondary" href="{{url_for('suppliers.list_suppliers')}}" data-cancel>Cancel</a>
+    <span class="sup-dirty" data-dirty-note hidden role="status">Unsaved changes</span></div>
+</form>
+{% endblock %}

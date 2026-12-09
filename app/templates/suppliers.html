@@ -1,0 +1,36 @@
+{# suppliers.html: Suppliers list (owner): search, Active/Archived, Open each supplier; Add supplier is its own page. -#}
+{% extends 'base.html' %}{% from '_supplier.html' import supplier_avatar %}
+{% block content %}
+<div class="loc-heading"><div><h1>Suppliers</h1><p class="muted mb-0">Who you buy from, how to reach them, and how long deliveries take.</p></div>
+  <div class="loc-heading-actions"><a class="btn btn-primary" href="{{url_for('suppliers.new')}}">+ Add supplier</a></div></div>
+<form class="sup-toolbar" method="get" role="search">
+  <input type="hidden" name="status" value="{{status}}">
+  <label class="sup-search">Search suppliers<input class="form-control" type="search" name="q" value="{{term}}" placeholder="Name, contact, email or phone"></label>
+  <button class="btn btn-outline-secondary">Search</button>{% if term %}<a href="{{url_for('suppliers.list_suppliers',status=status)}}">Clear</a>{% endif %}
+</form>
+<nav class="reorder-views" aria-label="Supplier status">
+  <a href="{{url_for('suppliers.list_suppliers',q=term or None)}}" class="{{'active' if status=='active'}}" {{'aria-current=page' if status=='active'}}>Active <span>{{active_count}}</span></a>
+  <a href="{{url_for('suppliers.list_suppliers',status='archived',q=term or None)}}" class="{{'active' if status=='archived'}}" {{'aria-current=page' if status=='archived'}}>Archived <span>{{archived_count}}</span></a>
+</nav>
+<section class="panel mt-3 sup-list-panel">
+{% if items %}
+<div class="table-responsive"><table class="table sup-table"><thead><tr><th>Supplier</th><th>Contact person</th><th>Email / phone</th><th>Lead time</th><th>Status</th><th><span class="visually-hidden">Actions</span></th></tr></thead><tbody>
+{% for s in items %}<tr>
+  <td><a class="sup-identity" href="{{url_for('suppliers.detail',ident=s.id)}}">{{supplier_avatar(s)}}<span><strong>{{s.name}}</strong><small>{{products.get(s.id,0)}} active product{{'s' if products.get(s.id,0)!=1}}</small></span></a></td>
+  <td>{{s.contact or '—'}}</td>
+  <td>{% if s.email %}<a href="mailto:{{s.email}}">{{s.email}}</a>{% endif %}{% if s.phone %}<small>{{s.phone}}</small>{% endif %}{% if not s.email and not s.phone %}<span class="muted">Not recorded</span>{% endif %}</td>
+  <td>{{s.lead_time_days}} day{{'s' if s.lead_time_days!=1}}<small>+ {{s.safety_days}} safety</small></td>
+  <td><span class="badge {{'soft' if not s.archived else 'warning'}}">{{'Archived' if s.archived else 'Active'}}</span></td>
+  <td class="sup-actions"><a class="btn btn-sm btn-outline-secondary" href="{{url_for('suppliers.detail',ident=s.id)}}" aria-label="Open {{s.name}}">Open</a>
+    <details class="loc-menu"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions for {{s.name}}">⋯</summary><div class="loc-menu-list">
+      <a href="{{url_for('suppliers.edit',ident=s.id)}}">Edit</a>
+      {% if s.archived %}<form method="post" action="{{url_for('suppliers.restore',ident=s.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button>Restore</button></form>
+      {% else %}<a href="{{url_for('suppliers.archive',ident=s.id)}}">Archive…</a>{% endif %}
+    </div></details></td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% elif term %}<p class="muted mb-0">No {{status}} suppliers match “{{term}}”.</p>
+{% elif status=='archived' %}<p class="muted mb-0">No archived suppliers.</p>
+{% else %}<p class="muted mb-0">No suppliers yet. <a href="{{url_for('suppliers.new')}}">Add your first supplier</a>.</p>{% endif %}
+</section>
+{% endblock %}

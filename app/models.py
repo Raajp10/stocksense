@@ -64,7 +64,16 @@ class Supplier(Scoped, db.Model):
     lead_time_days = db.Column(db.Integer, nullable=False, default=3)
     safety_days = db.Column(db.Integer, nullable=False, default=2)
     archived = db.Column(db.Boolean, nullable=False, default=False)
+    notes = db.Column(db.String(1000), nullable=False, default="", server_default="")
+    logo_key = db.Column(db.String(100))   # optional uploaded logo (JPEG in UPLOAD_DIR); initials are shown otherwise
+    activity = db.Column(db.JSON, nullable=False, default=list, server_default="[]")  # who created/edited/archived it, and what changed
     __table_args__ = (UniqueConstraint("store_id", "id"), CheckConstraint("lead_time_days >= 0 AND safety_days >= 0"))
+
+    @property
+    def initials(self):
+        """Up to two letters for the avatar shown when there is no logo ("Fresh Dairy Co" -> "FD")."""
+        words = [w for w in "".join(c if c.isalnum() else " " for c in self.name or "").split() if w]
+        return "".join(w[0] for w in words[:2]).upper() or "?"
 
 
 class Product(Scoped, db.Model):
@@ -264,6 +273,7 @@ class PurchaseOrder(Scoped, db.Model):
     received_at = db.Column(db.DateTime)
     sent_at = db.Column(db.DateTime)      # owner marked it as sent to the supplier (StockSense never sends it)
     expected_on = db.Column(db.Date)      # delivery date the supplier confirmed; None = not confirmed
+    details = db.Column(db.JSON, nullable=False, default=dict, server_default="{}")
     items = db.relationship("PurchaseOrderItem", backref="order", lazy="selectin")
     __table_args__ = (
         UniqueConstraint("store_id", "id"), CheckConstraint("status IN ('draft','approved','received','cancelled')"),

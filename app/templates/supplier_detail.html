@@ -1,0 +1,45 @@
+{# supplier_detail.html: one supplier: contacts, lead time, products supplied, open and recent orders, activity. -#}
+{% extends 'base.html' %}{% from '_supplier.html' import supplier_avatar %}
+{% block content %}
+{% set s=supplier %}
+<a class="back-link" href="{{url_for('suppliers.list_suppliers',status='archived' if s.archived else None)}}">← Suppliers</a>
+<div class="loc-heading"><div class="sup-identity sup-title">{{supplier_avatar(s,'lg')}}<div><h1>{{s.name}}</h1>
+  <span class="badge {{'warning' if s.archived else 'soft'}}">{{'Archived' if s.archived else 'Active'}}</span>{% if s.contact %} <span class="muted">Contact: {{s.contact}}</span>{% endif %}</div></div>
+  <div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('suppliers.edit',ident=s.id)}}">Edit</a>
+  {% if s.archived %}<form method="post" action="{{url_for('suppliers.restore',ident=s.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-primary">Restore</button></form>
+  {% else %}<a class="btn btn-outline-secondary" href="{{url_for('suppliers.archive',ident=s.id)}}">Archive…</a>{% endif %}</div></div>
+{% if s.archived %}<div class="alert alert-warning" role="status">Archived: it can't be chosen for new products or orders. Past purchase orders are kept below.</div>{% endif %}
+<div class="sup-detail-grid">
+<section class="panel"><h2>Contact</h2>
+  <dl class="sup-facts">
+    <dt>Contact person</dt><dd>{{s.contact or 'Not recorded'}}</dd>
+    <dt>Email</dt><dd>{% if s.email %}<a href="mailto:{{s.email}}">{{s.email}}</a>{% else %}Not recorded{% endif %}</dd>
+    <dt>Phone</dt><dd>{% if s.phone and tel %}<a href="tel:{{tel}}">{{s.phone}}</a>{% else %}{{s.phone or 'Not recorded'}}{% endif %}</dd>
+    <dt>Address</dt><dd class="sup-pre">{{s.address or 'Not recorded'}}</dd>
+  </dl>
+  {% if s.email %}<p class="small muted mb-0">Email links open your own mail app. StockSense doesn't send or record emails, so an order only counts as sent once you mark it as sent on the order.</p>{% endif %}
+</section>
+<section class="panel"><h2>Delivery timing</h2>
+  <p class="sup-lead"><strong>{{s.lead_time_days}}</strong> day{{'s' if s.lead_time_days!=1}} lead time <span class="muted">+ {{s.safety_days}} safety day{{'s' if s.safety_days!=1}}</span></p>
+  <p class="small muted">Reorder suggestions for this supplier's products cover {{s.lead_time_days+s.safety_days}} days of sales: the typical time from placing an order to delivery, plus a buffer in case it's late.</p>
+  {% if s.notes %}<h3 class="h6 mt-3">Notes</h3><p class="sup-pre mb-0">{{s.notes}}</p>{% endif %}
+</section>
+</div>
+<section class="panel"><div class="section-heading"><h2>Products supplied <span class="muted small">{{products|length}}</span></h2>{% if products and not s.archived %}<a href="{{url_for('orders.reorder',supplier=s.id,view='all')}}">See reorder suggestions →</a>{% endif %}</div>
+{% if products %}<div class="table-responsive"><table class="table"><thead><tr><th>Product</th><th>SKU</th><th>On hand</th><th>Reorder level</th><th>Unit cost</th></tr></thead><tbody>
+{% for p in products %}<tr><td><a class="product-cell" href="{{url_for('catalog.product_detail',ident=p.id)}}"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt=""><strong>{{p.name}}</strong></a></td><td>{{p.sku}}</td><td>{{stock[p.id]|units(p.unit)}}</td><td>{{p.reorder_level}}</td><td>{{p.cost_cents|money if p.cost_cents else 'Not set'}}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<p class="muted mb-0">No active products use this supplier yet. Choose it as the supplier when you add or edit a product.</p>{% endif %}
+</section>
+{% macro order_rows(list) %}<div class="table-responsive"><table class="table"><thead><tr><th>Order</th><th>Created</th><th>Expected delivery</th><th>Items</th><th>Estimated total</th><th>Status</th></tr></thead><tbody>
+{% for o in list %}<tr><td><a href="{{url_for('orders.order_detail',ident=o.id)}}">#{{'%04d'|format(o.id)}}</a></td><td>{{o.created_at|localtime}}</td><td>{{o.expected_on or 'Not set'}}</td><td>{{o.items|length}}</td><td>{{totals[o.id]|money}}</td><td><span class="badge soft">{{stages[o.id]}}</span></td></tr>{% endfor %}
+</tbody></table></div>{% endmacro %}
+<section class="panel"><h2>Open purchase orders <span class="muted small">{{open_orders|length}}</span></h2>
+{% if open_orders %}{{order_rows(open_orders)}}{% else %}<p class="muted mb-0">No drafts or expected deliveries.</p>{% endif %}</section>
+<section class="panel"><h2>Recent orders</h2>
+{% if recent %}{{order_rows(recent)}}{% else %}<p class="muted mb-0">No received or closed orders yet.</p>{% endif %}</section>
+<section class="panel"><h2>Activity</h2>
+{% if activity %}<ol class="sup-activity">{% for e in activity %}<li><strong>{{e.action}}</strong> by {{e.actor}} <span class="muted">· {{e.when|localtime if e.when else e.at}}</span>
+  {% if e.changes and e.action!='Created' %}<ul>{% for c in e.changes %}<li>{{c.label}}: <span class="muted">{{c.before if c.before not in ('',None) else 'blank'}}</span> → {{c.after if c.after not in ('',None) else 'blank'}}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}</ol>
+{% else %}<p class="muted mb-0">No changes recorded yet. Created, edited, archived and restored events will appear here.</p>{% endif %}
+</section>
+{% endblock %}

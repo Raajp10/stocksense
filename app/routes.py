@@ -295,6 +295,8 @@ def new_supplier_from_form():
     supplier = Supplier(store_id=sid(), name=name, email=text_field("supplier_new_email", 150, False),
                         phone=text_field("supplier_new_phone", 60, False))
     db.session.add(supplier); db.session.flush()
+    from .services.suppliers import log
+    log(supplier, current_user, "Created from the product form")
     return supplier.id
 
 
@@ -410,7 +412,9 @@ def label(ident):
 @owner_required
 def archive(entity,ident):
     """Owner: archive a product/supplier/location (hidden but history kept), only when it is safe."""
-    model = {"products":Product,"suppliers":Supplier,"locations":Location}.get(entity)
+    if entity=="suppliers":
+        return redirect(url_for("suppliers.archive",ident=ident),code=307)
+    model = {"products":Product,"locations":Location}.get(entity)
     if not model:
         abort(404)
     try:
@@ -433,8 +437,6 @@ def archive(entity,ident):
                 raise DomainError("Record an approved stock count to resolve remaining units before archiving.")
             if db.session.scalar(select(PurchaseOrderItem.id).join(PurchaseOrder, PurchaseOrder.id==PurchaseOrderItem.order_id).where(PurchaseOrder.store_id==sid(),PurchaseOrder.status.in_(["draft","approved"]),PurchaseOrderItem.product_id==ident).limit(1)):
                 raise DomainError("Resolve open orders before archiving this product.")
-        elif db.session.scalar(select(Product.id).where(Product.store_id==sid(),Product.supplier_id==ident,Product.archived.is_(False)).limit(1)):
-            raise DomainError("Reassign or archive active products before archiving this supplier.")
         obj.archived=True
         db.session.commit()
         flash("Record archived; history retained.","success")
@@ -522,7 +524,9 @@ def categories():
 @owner_required
 def restore(entity,ident):
     """Owner: bring an archived record back."""
-    model={'products':Product,'suppliers':Supplier,'locations':Location}.get(entity)
+    if entity=='suppliers':
+        return redirect(url_for('suppliers.restore',ident=ident),code=307)
+    model={'products':Product,'locations':Location}.get(entity)
     if not model: abort(404)
     try:
         lock_store(current_user,True)
@@ -541,16 +545,16 @@ def restore(entity,ident):
 @owner_required
 def manage(entity,ident=None):
     """Owner settings pages for suppliers, locations and staff accounts (list, create, edit)."""
-    model={"suppliers":Supplier,"locations":Location,"staff":User}.get(entity)
+    if entity=="suppliers":  # suppliers have their own list / add / edit pages now
+        return redirect(url_for("suppliers.edit",ident=ident) if ident else url_for("suppliers.list_suppliers"))
+    model={"locations":Location,"staff":User}.get(entity)
     if not model:
         abort(404)
     obj=find(model,ident) if ident else None
     if request.method=="POST":
         try:
             lock_store(current_user,True)
-            if entity=="suppliers":
-                values=dict(name=text_field("name"),contact=text_field("contact",250,False),email=text_field("email",150,False),phone=text_field("phone",60,False),address=text_field("address",500,False),lead_time_days=whole(request.form.get("lead_time_days"),0,365),safety_days=whole(request.form.get("safety_days"),0,365))
-            elif entity=="locations":
+            if entity=="locations":
                 kind=request.form.get("kind")
                 if kind not in ("shelf","backroom","general"):
                     raise DomainError("Select a valid location type.")
