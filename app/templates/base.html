@@ -24,7 +24,7 @@
   {% set nav_groups=[
     ('Inventory','▦',[
       ('catalog.products','Products','▦',ep.startswith('catalog.product') or ep.startswith('catalog_import.') or ep in ('catalog.products','catalog.label','catalog.categories'),{}),
-      ('inventory.scan','Scan & record','⌗',ep in ('inventory.scan','inventory.action'),{}),
+      ('inventory.scan','Scan & update','⌗',ep in ('inventory.scan','inventory.action') or ep.startswith('scanner.'),{}),
       ('inventory.locations','Stock locations','⌖',ep=='inventory.locations',{}),
       ('inventory.refills','Refill shelves','⇄',ep=='inventory.refills',{}),
       ('inventory.counts','Stock reviews','✓',ep=='inventory.counts' or ep.startswith('reviews.'),{})]),

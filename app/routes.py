@@ -917,33 +917,9 @@ def location_label(ident):
 @inventory.route("/scan",methods=["GET","POST"])
 @login_required
 def scan():
-    """Scan & record: camera QR or typed SKU -> finds the product -> continues to the chosen action."""
-    mode=request.values.get("mode","lookup")
-    if mode not in ("lookup","sale","receipt","transfer","waste"):
-        abort(400)
-    if request.method=="POST":
-        try:
-            scanned=request.form.get("code","").strip()
-            place=re.fullmatch(r"stocksense:v1:location:(\d{1,9})",scanned)
-            if place:  # a location label: open that place on Stock locations
-                loc=scoped(Location,int(place.group(1)),sid(),True)
-                return redirect(url_for("inventory.locations",loc=loc.id)+f"#loc-{loc.id}")
-            p=resolve(sid(),scanned)
-            if request.values.get("order_id"):
-                order=find(PurchaseOrder,whole(request.values["order_id"],1))
-                if p.id not in {i.product_id for i in order.items}:
-                    raise DomainError("Product is not a line on this order.")
-                flash(f"Matched {p.name}. Confirm every line on the complete order to receive stock.","success")
-                return redirect(url_for("orders.order_detail",ident=order.id))
-            if mode=="lookup":
-                return redirect(url_for("catalog.product_detail",ident=p.id))
-            return redirect(url_for("inventory.action",kind=mode,product_id=p.id))
-        except DomainError as exc:
-            fail(exc)
-    order_id=request.values.get("order_id")
-    if order_id:
-        find(PurchaseOrder,whole(order_id,1))
-    return render_template("scan.html",mode=mode,order_id=order_id)
+    """Find a product first, then choose and review an inventory update."""
+    from .scan_update import scan_page
+    return scan_page()
 
 
 @inventory.route("/inventory/<kind>",methods=["GET","POST"])

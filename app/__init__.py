@@ -92,6 +92,8 @@ def create_app(config=None):
     app.register_blueprint(catalog_import)
     from .sales_import import sales_import
     app.register_blueprint(sales_import)
+    from .scan_update import scanner
+    app.register_blueprint(scanner)
     from .cli import register_commands
     register_commands(app)
 

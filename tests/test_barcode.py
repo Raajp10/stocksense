@@ -42,7 +42,7 @@ def test_upc_and_ean13_forms_match_same_product(app, owner):
 def test_scan_page_finds_product_by_barcode(app, owner, signed_in):
     link(app, 1, '4006381333931')
     response = signed_in.post('/scan', data={'mode': 'lookup', 'code': '4006381333931'})
-    assert response.status_code == 302 and response.headers['Location'].endswith('/products/1')
+    assert response.status_code == 302 and response.headers['Location'].endswith('/scan?product_id=1')
 
 
 def test_owner_sets_barcode_on_product_and_duplicates_are_refused(app, owner, signed_in):

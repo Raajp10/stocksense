@@ -142,8 +142,10 @@ import pytest
 def test_manual_and_qr_confirm_same_persisted_result(signed_in,product,channel):
     code=product.sku if channel=='manual' else product.qr_payload
     response=signed_in.post('/scan',data={'mode':'sale','code':code})
-    payload=dict(product_id=1,quantity=2,location_id=1,reason='Comparison',token='channel_comparison_0001',confirm='yes')
-    assert signed_in.post(response.location,data=payload).status_code==302
+    assert 'product_id=1' in response.location
+    from tests.test_scan_update import signature
+    reviewed=signed_in.post('/scan/review',data=dict(action='sale',product_id=1,quantity=2,location_id=1,reason='Comparison'))
+    assert signed_in.post('/scan/confirm',data={'review':signature(reviewed)}).status_code==303
     sale=db.session.scalar(select(Sale).where(Sale.product_id==1))
     assert (quantity(1,1,1),quantity(1,1,2),sale.quantity,sale.price_cents)==(1,5,2,550)
 

@@ -41,14 +41,14 @@ def login(page,url,staff=False):
 def test_owner_end_to_end(page,live_url):
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
-    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
+    page.get_by_label('Search product name, SKU, or barcode.').fill('OAT-001')
     page.get_by_role('button',name='Find product').click()
     page.get_by_label('Quantity').fill('2')
     page.get_by_label('Source location').select_option('1')
     page.get_by_role('button',name='Review sale').click()
-    expect(page.get_by_role('heading',name='Confirm sale')).to_be_visible()
+    expect(page.get_by_role('heading',name='Review sale')).to_be_visible()
     page.get_by_role('button',name='Confirm sale').click()
-    expect(page.get_by_role('alert')).to_contain_text('Current product total: 6')
+    expect(page.locator('.su-review-total')).to_contain_text('Current store total: 6')
     page.goto(live_url+'/refills')
     page.get_by_role('link',name='Review refill').click()
     dialog=page.locator('#review-dialog')
@@ -106,9 +106,9 @@ def test_camera_denial_fallback(page,live_url):
     page.goto(live_url+'/scan?mode=sale')
     page.get_by_role('button',name='Start camera').click()
     expect(page.get_by_role('status')).to_contain_text('permission was denied')
-    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
+    page.get_by_label('Search product name, SKU, or barcode.').fill('OAT-001')
     page.get_by_role('button',name='Find product').click()
-    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible()
+    expect(page.get_by_role('heading',name='Oat milk',exact=True)).to_be_visible()
 
 
 def test_actual_decoder_with_synthetic_video_no_stock_writes(page,live_url):
@@ -123,7 +123,7 @@ def test_actual_decoder_with_synthetic_video_no_stock_writes(page,live_url):
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
     page.get_by_role('button',name='Start camera').click()
-    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=15000)
+    expect(page.get_by_role('heading',name='Oat milk',exact=True)).to_be_visible(timeout=15000)
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('8')
 
@@ -152,7 +152,7 @@ def test_ean13_barcode_decoder_with_synthetic_video(page,live_url,app,native):
     page.goto(live_url+'/scan?mode=sale')
     if native and not page.evaluate("'BarcodeDetector' in window"): pytest.skip('Browser has no native BarcodeDetector')
     page.get_by_role('button',name='Start camera').click()
-    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=15000)
+    expect(page.get_by_role('heading',name='Oat milk',exact=True)).to_be_visible(timeout=15000)
     page.goto(live_url+'/products/1')
     expect(page.locator('.stock-total')).to_contain_text('8')  # scanning never changes stock
 
@@ -520,23 +520,23 @@ def test_camera_reads_a_package_barcode_ean13(page,live_url,app):
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
     page.get_by_role('button',name='Start camera').click()
-    expect(page.get_by_role('heading',name='Record a sale')).to_be_visible(timeout=20000)
+    expect(page.get_by_role('heading',name='Oat milk',exact=True)).to_be_visible(timeout=20000)
     assert 'product_id=1' in page.url
 
 
 def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
     login(page,live_url)
     page.goto(live_url+'/scan?mode=waste')
-    page.get_by_label('SKU, barcode or StockSense QR payload').fill('OAT-001')
+    page.get_by_label('Search product name, SKU, or barcode.').fill('OAT-001')
     page.get_by_role('button',name='Find product').click()
-    expect(page.get_by_role('heading',name='Record waste')).to_be_visible()
+    expect(page.get_by_role('heading',name='Oat milk',exact=True)).to_be_visible()
+    page.locator('select[name=location_id]').select_option(index=1)
     page.get_by_label('Quantity').fill('1')
-    sel=page.get_by_label('Source location');sel.select_option(index=1)
-    page.get_by_role('combobox',name='Reason').select_option('Expired')
-    page.get_by_role('button',name='Review waste').click()
-    expect(page.get_by_role('heading',name='Confirm waste')).to_be_visible()
-    page.get_by_role('button',name='Confirm waste').click()
-    expect(page.get_by_role('alert')).to_contain_text('Inventory saved')
+    page.get_by_label('Waste reason').select_option('Expired')
+    page.locator('#review-action').click()
+    expect(page.locator('.su-changes')).to_be_visible()
+    page.locator('[data-confirm-button]').click()
+    expect(page.get_by_role('heading',name='Update recorded')).to_be_visible()
     page.goto(live_url+'/')
     expect(page.get_by_role('heading',name='Thrown away')).to_be_visible()
     expect(page.locator('.waste-panel')).to_contain_text('Oat milk')

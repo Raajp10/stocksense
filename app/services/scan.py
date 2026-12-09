@@ -21,7 +21,7 @@ def barcode_variants(code):
     """UPC-A 012345678905 and its EAN-13 form 0012345678905 are the same item."""
     code = code.strip()
     variants = {code}
-    if code.isdigit():
+    if code.isdigit() and len(code) in (12, 13, 14) and gtin_valid(code):
         stripped = code.lstrip("0")
         for length in (12, 13, 14):
             if len(stripped) <= length:
@@ -46,6 +46,25 @@ def barcode_value(value):
     return clean_barcode(value)
 
 
+def code_matches(store_id, value):
+    """Return every exact code match; ambiguous codes must be selected explicitly."""
+    value = value.strip()
+    base = select(Product).where(Product.store_id == store_id, Product.archived.is_(False))
+    if value.startswith("stocksense:"):
+        if not re.fullmatch(r"stocksense:v1:product:[a-f0-9]{32}", value):
+            return []
+        return db.session.scalars(base.where(Product.qr_token == value.rsplit(":", 1)[1])).all()
+    if not (re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", value) or BARCODE.fullmatch(value)):
+        return []
+    exact = db.session.scalars(base.where(or_(Product.sku == value, Product.barcode == value)).order_by(Product.name)).all()
+    if exact:
+        return exact
+    matches = db.session.scalars(base.where(func.upper(Product.sku) == value.upper()).order_by(Product.name)).all()
+    if matches:
+        return matches
+    return db.session.scalars(base.where(Product.barcode.in_(barcode_variants(value))).order_by(Product.name)).all()
+
+
 def resolve(store_id, value):
     """Find the active product for a scanned/typed value in this store.
 
@@ -53,29 +72,17 @@ def resolve(store_id, value):
     archived barcodes so staff know what to do.
     """
     value = value.strip()
-    base = select(Product).where(Product.store_id == store_id, Product.archived.is_(False))
-    if value.startswith("stocksense:"):
-        if not re.fullmatch(r"stocksense:v1:product:[a-f0-9]{32}", value):
-            raise DomainError("Product not found.")
-        product = db.session.scalar(base.where(Product.qr_token == value.rsplit(":", 1)[1]))
-    elif re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", value) or BARCODE.fullmatch(value):
-        product = db.session.scalar(base.where(Product.sku == value))
-        if not product:
-            # Staff often type SKUs in lower case ("oat-001"); accept that only when it names exactly one product.
-            matches = db.session.scalars(base.where(func.upper(Product.sku) == value.upper()).limit(2)).all()
-            product = matches[0] if len(matches) == 1 else None
-        if not product and BARCODE.fullmatch(value):
-            product = db.session.scalar(base.where(Product.barcode.in_(barcode_variants(value))))
-        if not product and BARCODE.fullmatch(value):
-            archived = db.session.scalar(select(Product).where(Product.store_id == store_id, Product.archived.is_(True),
-                or_(Product.sku == value, Product.barcode.in_(barcode_variants(value)))))
-            if archived:
-                raise DomainError(f"{archived.name} ({archived.sku}) is archived. Restore it from Products to use it again.")
-        if not product and value.isdigit() and len(value) >= 8:
+    matches = code_matches(store_id, value)
+    if len(matches) > 1:
+        raise DomainError("More than one product matches this code. Search and select the correct product.")
+    if matches:
+        return matches[0]
+    if BARCODE.fullmatch(value):
+        archived = db.session.scalar(select(Product).where(Product.store_id == store_id, Product.archived.is_(True),
+            or_(Product.sku == value, Product.barcode.in_(barcode_variants(value)))))
+        if archived:
+            raise DomainError(f"{archived.name} ({archived.sku}) is archived. Restore it from Products to use it again.")
+        if value.isdigit() and len(value) >= 8:
             raise DomainError(f"Barcode {value} is not linked to a product yet. Open the product, choose Edit and "
-                              f"enter it in the Barcode field (or add it as a new product).")
-    else:
-        product = None
-    if not product:
-        raise DomainError("Product not found.")
-    return product
+                              "enter it in the Barcode field (or add it as a new product).")
+    raise DomainError("Product not found.")
