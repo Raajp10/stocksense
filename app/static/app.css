@@ -429,3 +429,5 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 /* Import preview: keep dates and receipt numbers on one line; space the actions away from the table. */
 .sales-preview td:first-child,.sales-preview td:nth-child(2){white-space:nowrap}
 .sales-actions{margin-top:16px}
+/* Shown where Sell is hidden because the product has no selling price yet. */
+.no-price-note{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#fff8e6;color:#6b4e00;font-size:14px}

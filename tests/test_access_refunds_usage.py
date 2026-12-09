@@ -124,6 +124,21 @@ def test_scan_offers_used_in_store_and_not_sell_for_supplies(app, owner, signed_
     assert review.status_code == 200 and b'not a sale' in review.data
 
 
+def test_new_product_without_a_price_offers_no_sell_until_priced(app, owner, signed_in):
+    # A product created from a bill has no selling price yet; selling it would record $0 revenue.
+    p = Product(store_id=1, supplier_id=1, sku='MUF-1', name='Blueberry muffins', unit='unit', cost_cents=110, price_cents=0, reorder_level=0)
+    db.session.add(p); db.session.commit()
+    scan = signed_in.get(f'/scan?product_id={p.id}&action=sale').get_data(as_text=True)
+    detail = signed_in.get(f'/products/{p.id}').get_data(as_text=True)
+    for page in (scan, detail):
+        assert 'Selling is off until this product has a selling price' in page and 'Set selling price' in page
+    assert '>Sell<' not in scan and 'Sell stock' not in detail
+    with pytest.raises(DomainError, match='selling price'):  # the server refuses it too
+        execute(owner, 'sale', dict(product_id=p.id, location_id=1, quantity=1), uuid4().hex)
+    p.price_cents = 350; db.session.commit()
+    assert 'Sell stock' in signed_in.get(f'/products/{p.id}').get_data(as_text=True)
+
+
 # ---- refunds and discounts ----
 
 def test_discount_and_partial_refund_net_revenue_everywhere(app, owner, signed_in):

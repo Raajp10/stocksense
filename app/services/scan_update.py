@@ -15,8 +15,9 @@ ACTIONS = {'sale': ('Sell', 'Confirm sale'), 'use': ('Used in store', 'Confirm s
 
 
 def actions_for(product):
-    """Sell only what is sold to customers; 'Used in store' only for supplies and ingredients."""
-    return {k: v for k, v in ACTIONS.items() if not (k == 'sale' and product.usage == 'used') and not (k == 'use' and product.usage == 'sold')}
+    """Sell only what is sold to customers and has a selling price; 'Used in store' only for supplies and ingredients."""
+    no_sale = product.usage == 'used' or product.price_cents <= 0  # a $0 sale would record revenue wrongly
+    return {k: v for k, v in ACTIONS.items() if not (k == 'sale' and no_sale) and not (k == 'use' and product.usage == 'sold')}
 
 
 def identify(store_id, code):
