@@ -1,0 +1,34 @@
+.po-filters{display:flex;flex-wrap:wrap;align-items:end;gap:12px}.po-filters label{min-width:150px;flex:1}.po-filters button{white-space:nowrap}.po-status{display:inline-block}.po-draft{background:#e9ecf0;color:#354455}.po-approved{background:#fff2d5;color:#725318}.po-received{background:#e1f1e8;color:#22634a}.po-cancelled{background:#f5e5e2;color:#8c3e31}.po-overdue{color:#b0362c;display:block;font-weight:700}.po-header-actions{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.po-grand-total{font-size:1.5rem}.po-header-actions small{color:#647269}.po-menu{position:relative}.po-menu summary{cursor:pointer;border:1px solid #b7c7bb;border-radius:8px;padding:8px 12px;list-style:none}.po-menu[open]{z-index:2}.po-menu a,.po-menu button{display:block;background:white;border:0;padding:8px 12px;width:100%;text-align:left}.po-menu button{cursor:pointer}.po-section-heading{display:flex;justify-content:space-between;align-items:center}.po-section-heading h2{margin:0 0 12px}.po-items td{vertical-align:middle}.po-items small,.po-receipt small{display:block;color:#69776c}.po-items .product-cell{min-width:190px}.po-items .product-cell img{width:44px;height:44px;object-fit:cover;border-radius:6px}.po-summary{margin:16px 0 24px auto;max-width:360px;background:#f6f7f1;border-radius:10px;padding:16px}.po-summary>div{display:flex;justify-content:space-between;gap:12px;margin:7px 0}.po-summary>div:last-of-type{border-top:1px solid #cdd9cb;padding-top:10px;font-size:1.15rem}.po-summary small{color:#65746a}.po-details-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}.po-details-grid label{display:block;margin:12px 0}.po-details-grid label span{display:block}.po-details-grid textarea{min-height:85px}.po-recommendations,.po-add{border-top:1px solid #dce4d9;padding:14px 0}.po-recommendations summary,.po-add summary{cursor:pointer;font-weight:600}.po-recommendations article{padding:10px 0;border-bottom:1px solid #e7ebe5}.po-recommendations p{margin:4px 0}.po-recommendations small{color:#667369}.po-reason{display:flex;gap:12px;margin:20px 0}.po-reason label{flex:1}.po-receipt{border-bottom:1px solid #e6ece5;padding:10px 0}.po-timeline{border-left:2px solid #d4e2d4;list-style:none;padding-left:20px}.po-timeline li{position:relative;margin:16px 0}.po-timeline li:before{content:'';position:absolute;left:-26px;top:5px;width:10px;height:10px;border-radius:50%;background:#3b7856}.po-timeline small{display:block;color:#667369}.po-review{border:2px solid #397553}.po-add .po-filters{margin-top:12px}#po-unsaved{color:#a0591f;font-weight:700}@media(max-width:800px){.po-details-grid{grid-template-columns:1fr}.po-reason{flex-direction:column}.po-header-actions{align-items:flex-start}.po-items{min-width:650px}.po-filters label{min-width:100%}}
+.po-date-echo{display:block;margin-top:5px;font-size:12px;color:#69776c;min-height:16px}
+.po-result-line{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:-8px 0 12px;font-size:14px;color:#56635a}
+.po-overdue-badge{background:#f8e1dc;color:#9a2f22;font-weight:600}
+.po-ordered{background:#e2ebf3;color:#2f5274}
+.po-row-overdue td:first-child{box-shadow:inset 3px 0 0 #c2503f}
+.po-list td small{display:block;margin-top:3px;font-size:12px;color:#69776c}
+.po-list a.po-supplier{color:var(--ink)}
+.po-list a:focus-visible,.po-filters :focus-visible,.po-empty a:focus-visible{outline:3px solid #316e51;outline-offset:2px;border-radius:4px}
+.po-list tbody tr:focus-within{background:#f6f8f1}
+.po-empty{text-align:center;padding:36px 20px}.po-empty h2{margin-bottom:6px}
+@media(max-width:700px){.po-list thead{display:none}.po-list,.po-list tbody,.po-list tr,.po-list td{display:block;width:100%}
+.po-list-wrap{overflow:visible}.po-list tr{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px;background:#fff}
+.po-list td{border:0;padding:4px 0;display:flex;justify-content:space-between;gap:12px;text-align:right}
+.po-list td::before{content:attr(data-label);color:#69776c;font-size:12px;text-align:left;flex-shrink:0}
+.po-list td small{display:inline;margin-left:6px}
+.po-list td[data-label=Order]{font-size:16px;font-weight:600}
+.po-list td[data-label=Action]{padding-top:8px}.po-row-overdue td:first-child{box-shadow:none}.po-row-overdue{border-left:3px solid #c2503f!important}
+.po-result-line{margin-top:0}}
+
+/* filter row: one line on desktop, fields aligned at the top whatever their hint text */
+.po-filters{align-items:flex-start;flex-wrap:nowrap}
+.po-filters label{flex:1 1 0;min-width:0;margin-bottom:0}
+.po-filters .po-search{flex:1.6 1 0}
+.po-filters .po-apply{margin-top:27px;flex:0 0 auto}
+.po-cell small{display:block}
+@media(max-width:1100px){.po-filters{flex-wrap:wrap}.po-filters label{flex:1 1 30%}.po-filters .po-search{flex:1 1 100%}}
+@media(max-width:700px){
+.po-filters{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;padding:16px}
+.po-filters .po-search{grid-column:1/-1}.po-filters label{min-width:0}
+.po-filters .po-apply{margin-top:24px;width:100%}
+.po-list td{align-items:baseline}.po-list .po-cell{text-align:right;min-width:0}
+.po-cell small{display:inline;margin-left:6px}
+.po-list td[data-label="Order total"] .po-cell small{display:block;margin:2px 0 0}}

@@ -68,17 +68,19 @@ def test_owner_end_to_end(page,live_url):
     page.get_by_label('Receiving place for Oat milk').select_option('2')
     page.get_by_role('button',name='Create drafts').click()
     expect(page.get_by_role('alert')).to_contain_text('Drafts don’t change stock')
-    page.get_by_role('button',name='Approve order').click()
-    expect(page.get_by_role('alert')).to_contain_text('It has not been sent')
+    page.get_by_role('button',name='Review & approve').click()
+    page.get_by_role('button',name='Confirm approval',exact=False).click()
+    expect(page.get_by_role('alert')).to_contain_text('Approved internally')
     page.get_by_label('SKU or QR payload').fill('OAT-001')
     page.get_by_role('button',name='Check line').click()
     expect(page.get_by_role('alert')).to_contain_text('Matched Oat milk')
-    page.get_by_label('Arrived now: Oat milk').fill('20')
-    page.get_by_label('I checked these quantities').check()
+    page.get_by_label('Accepted now: Oat milk').fill('20')
+    page.get_by_label('I checked the accepted quantities').check()
     page.get_by_role('button',name='Receive delivery').click()
     expect(page.get_by_role('alert')).to_contain_text('4 still expected')
-    page.get_by_label('I checked these quantities').check()
-    page.get_by_role('button',name='Receive delivery').click()
+    page.get_by_label('Accepted now: Oat milk').fill('4')
+    page.get_by_label('I checked the accepted quantities').check()
+    page.get_by_role('button',name='Receive remaining items').click()
     expect(page.get_by_role('alert')).to_contain_text('Order complete')
     expect(page.get_by_role('button',name='Receive delivery')).to_have_count(0)
     page.set_viewport_size({'width':390,'height':844})
@@ -642,3 +644,31 @@ def test_suppliers_list_add_edit_unsaved_warning_and_archive(page,live_url,app,t
     for path in ['/suppliers','/suppliers/new','/suppliers/1','/suppliers/1/edit','/suppliers/1/archive']:
         page.goto(live_url+path)
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'),path
+
+
+def test_purchase_order_list_filters_return_and_mobile_cards(page,live_url,app):
+    from app.models import PurchaseOrder,PurchaseOrderItem,Supplier
+    with app.app_context():
+        other=Supplier(store_id=1,name='Harbor Greens');db.session.add(other);db.session.flush()
+        for supplier,status in ((1,'draft'),(other.id,'draft'),(other.id,'approved')):
+            o=PurchaseOrder(store_id=1,supplier_id=supplier,created_by=1,status=status);db.session.add(o);db.session.flush()
+            db.session.add(PurchaseOrderItem(store_id=1,order_id=o.id,product_id=1,destination_id=2,quantity=3,cost_cents=350))
+        db.session.commit()
+    login(page,live_url)
+    page.goto(live_url+'/orders')
+    expect(page.locator('.po-result-line')).to_contain_text('3 purchase orders')
+    page.get_by_label('Search').fill('harbor');page.get_by_label('Search').press('Enter')
+    expect(page.locator('.po-result-line')).to_contain_text('2 of 3 orders match')
+    page.get_by_label('Status').select_option('Draft')  # applies immediately
+    expect(page.locator('.po-result-line')).to_contain_text('1 of 3 orders match')
+    page.get_by_label('Created from').fill('2026-12-01')
+    expect(page.locator('#start-echo')).to_have_text('Dec 1, 2026')
+    page.get_by_role('link',name='Open order #0002 from Harbor Greens').click()
+    expect(page).to_have_url(live_url+'/orders/2')
+    page.get_by_role('link',name='← Purchase orders').click()
+    expect(page.get_by_label('Search')).to_have_value('harbor');expect(page.get_by_label('Status')).to_have_value('Draft')
+    page.get_by_role('link',name='Clear filters').first.click()
+    expect(page.locator('.po-result-line')).to_contain_text('3 purchase orders')
+    page.set_viewport_size({'width':390,'height':844});page.reload()
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+    expect(page.locator('.po-list thead')).to_be_hidden()  # cards, not a sideways-scrolling table

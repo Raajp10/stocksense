@@ -1237,9 +1237,8 @@ def reorder_review():
 @orders.get("/orders")
 @login_required
 def order_list():
-    """List all purchase orders."""
-    orders_=list(reversed(rows(PurchaseOrder,False)))
-    return render_template("orders.html",orders=orders_,suppliers={s.id:s for s in rows(Supplier,False)},stages={o.id:order_stage(o) for o in orders_})
+    from .purchasing import list_page
+    return list_page()
 
 
 def _delivery_date(text):
@@ -1256,44 +1255,8 @@ def _delivery_date(text):
 @orders.route("/orders/<int:ident>",methods=["GET","POST"])
 @login_required
 def order_detail(ident):
-    """One purchase order: edit/approve/mark sent/cancel (owner) or receive all or part of the delivery (owner or staff)."""
-    order=find(PurchaseOrder,ident)
-    if request.method=="POST":
-        action=request.form.get("action")
-        try:
-            if action=="receive":
-                if request.form.get("confirm")!="yes":
-                    raise DomainError("Confirm you checked the delivery before receiving it.")
-                lines={str(i.id):(request.form.get(f"recv_{i.id}") or "0").strip() for i in order.items}
-                result=execute(current_user,"order_receipt",{"order_id":ident,"lines":lines},request.form.get("token"))
-                if result.get("duplicate"):
-                    flash("Already received; no duplicate stock added.","success")
-                elif result["complete"]:
-                    flash(f"Received {result['received']} units. Order complete.","success")
-                else:
-                    flash(f"Received {result['received']} units. {result['remaining']} still expected: receive them later or cancel the rest.","success")
-            else:
-                if current_user.role!="owner":
-                    abort(403)
-                edits={str(i.id):{"quantity":request.form.get(f"qty_{i.id}",i.quantity),"destination_id":request.form.get(f"dest_{i.id}",i.destination_id)} for i in order.items}
-                change_order(current_user,ident,action,edits if action in ("edit","approve") else None,request.form.get("override_reason",""),
-                             _delivery_date(request.form.get("expected_on")) if action in ("sent","expected") else None)
-                flash({"approve":"Order approved. It has not been sent: send it to the supplier yourself (PDF, CSV or email), then mark it as sent.",
-                       "sent":"Marked as sent to the supplier.","expected":"Delivery date saved.",
-                       "cancel":"Order cancelled." if order.status=="cancelled" else "Remaining quantity cancelled; received stock stays."}.get(action,"Order updated."),"success")
-            return redirect(url_for("orders.order_detail",ident=ident))
-        except (DomainError,IntegrityError,OperationalError) as exc:
-            fail(exc)
-    current={r["product"].id:r for r in recommendations(sid())}
-    from .services.purchase_order import email_link
-    from .services.orders import duplicates
-    locs=[l for l in rows(Location) if l.status!="unavailable"]
-    return render_template("order_detail.html",order=order,stage=order_stage(order),supplier=find(Supplier,order.supplier_id),order_email=email_link(order),
-        products={p.id:p for p in rows(Product,False)},locations=locs,places={i.id:_receiving_places(find(Product,i.product_id),locs)[0] for i in order.items},
-        location_map={l.id:l for l in rows(Location,False)},
-        source_document=db.session.scalar(select(DocumentImport).where(DocumentImport.store_id==sid(),DocumentImport.order_id==ident)),recommendations=current,
-        current_balances={i.id:quantity(sid(),i.product_id,i.destination_id) for i in order.items},token=request.form.get("token") or uuid4().hex,
-        other_drafts={pid:[d for d in ids if d!=order.id] for pid,ids in duplicates(sid(),[i.product_id for i in order.items]).items()} if order.status=="draft" else {})
+    from .purchasing import detail_page
+    return detail_page(ident)
 
 
 @orders.post("/orders/<int:ident>/check-line")
@@ -1386,12 +1349,14 @@ def order_export(ident):
         notes.append("DRAFT: not approved and not sent to the supplier.")
     elif order.status=="approved" and not order.sent_at:
         notes.append("Approved inside StockSense; not yet marked as sent to the supplier.")
-    notes.append("Totals exclude tax and shipping. Lines without a saved unit cost say “Cost unavailable”.")
+    notes.append("Totals exclude tax and discounts; shipping is included only when entered. Lines without a saved unit cost say Cost unavailable.")
     def money_or(cents):
         return f"{cents/100:.2f}" if cents else "Cost unavailable"
-    return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity ordered","Received","Cancelled","Outstanding","Unit cost","Line total"],
+    return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity ordered","Received","Cancelled","Outstanding","Unit cost","Line total","Supplier notes","Shipping","Estimated total USD"],
         [[ident,stage,supplier.name,find(Product,i.product_id).sku,find(Product,i.product_id).name,find(Location,i.destination_id).code,i.quantity,
-          i.received_quantity or 0,i.cancelled_quantity or 0,i.outstanding,money_or(i.cost_cents),money_or(i.quantity*i.cost_cents)] for i in order.items],notes=notes)
+          i.received_quantity or 0,i.cancelled_quantity or 0,i.outstanding,money_or(i.cost_cents),money_or(i.quantity*i.cost_cents),(order.details or {}).get("supplier_notes", ""),
+          money_or((order.details or {}).get("shipping_cents")) if (order.details or {}).get("shipping_cents") is not None else "Not entered",
+          money_or(sum(x.quantity*x.cost_cents for x in order.items)+((order.details or {}).get("shipping_cents") or 0))] for i in order.items],notes=notes)
 
 
 @exports.get("/orders/<int:ident>/purchase-order.pdf")

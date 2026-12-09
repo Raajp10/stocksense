@@ -153,6 +153,9 @@ def execute(actor, kind, payload, token):
             complete = all(i.outstanding == 0 for i in order.items)
             if complete:
                 order.status, order.received_at = "received", now()
+            from .order_activity import event
+            event(order, actor, 'Fully received' if complete else 'Partially received', operation_id=op.id,
+                  receipt_lines={str(i.id): (lines.get(str(i.id), 0) if lines is not None else None) for i in order.items})
             result.update(order_id=order.id, received=received, complete=complete,
                           remaining=sum(i.outstanding for i in order.items))
         elif kind == "document_receipt":

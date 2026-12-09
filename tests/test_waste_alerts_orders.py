@@ -89,10 +89,10 @@ def test_purchase_order_pdf_and_email(signed_in):
     assert response.status_code == 200 and response.mimetype == 'application/pdf'
     text = PdfReader(io.BytesIO(response.data)).pages[0].extract_text()
     assert f'Purchase order #{order.id}' in text and product.name in text and '$24.50' in text and supplier.name in text
-    assert 'Totals exclude tax and shipping' in text
+    assert 'Totals exclude tax and discounts' in text
     page = signed_in.get(f'/orders/{order.id}').data.decode()
     link = unquote(page.split('href="mailto:')[1].split('"')[0].replace('&amp;', '&'))
-    assert link.startswith('orders@example.test?subject=Purchase order #') and f'7 x {product.name}' in link and 'Order total (excluding tax and shipping): $24.50' in link
+    assert link.startswith('orders@example.test?subject=Purchase order #') and f'7 x {product.name}' in link and 'Estimated total (excluding tax, discount and unknown charges): $24.50' in link
     signed_in.post('/logout'); signed_in.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
     assert signed_in.get(f'/orders/{order.id}/purchase-order.pdf').status_code == 403
 

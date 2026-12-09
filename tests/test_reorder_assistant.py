@@ -252,9 +252,9 @@ def test_approval_is_internal_and_staff_cannot_approve(app, owner, client, produ
     assert client.post('/reorder', data={'product_ids': 1}).status_code == 403
     change_order(owner, oid, 'approve')
     order = db.session.get(PurchaseOrder, oid)
-    assert stage(order) == 'Approved (not sent)' and order.sent_at is None
+    assert stage(order) == 'Awaiting sending' and order.sent_at is None
     change_order(owner, oid, 'sent', expected_on=today() + timedelta(days=2))
-    assert stage(order) == 'Sent to supplier' and order.expected_on == today() + timedelta(days=2)
+    assert stage(order) == 'Ordered' and order.expected_on == today() + timedelta(days=2)
 
 
 def test_partial_receiving_then_cancel_remaining(app, owner, product):
@@ -305,7 +305,7 @@ def test_exports_state_scope_draft_status_and_unknown_costs(app, owner, signed_i
     product.cost_cents = 0; db.session.commit()
     oid = create_drafts(owner, B04, {1})[0]
     text = signed_in.get(f'/orders/{oid}/export.csv').get_data(as_text=True)
-    assert 'DRAFT: not approved and not sent to the supplier.' in text and 'Totals exclude tax and shipping' in text
+    assert "DRAFT: not approved and not sent to the supplier." in text and "Totals exclude tax and discounts" in text
     assert 'Cost unavailable' in text and ',0.00' not in text
     assert signed_in.get(f'/orders/{oid}/purchase-order.pdf').status_code == 200
 

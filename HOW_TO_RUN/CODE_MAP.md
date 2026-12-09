@@ -48,6 +48,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `documents.py` | Receive deliveries: bills, receipts, PDFs and emails | `/imports` |
 | `reviews.py` | Stock reviews: Active / History & reports / New review tabs, counting, difference review, CSV and PDF reports, location schedule | `/stocktakes`, `/stocktakes/<id>`, `/stocktakes/<id>/export.csv`, `/stocktakes/<id>/report.pdf` |
 | `suppliers.py` | Suppliers (owner): list with search and Active/Archived, separate Add and Edit pages (unsaved-changes warning), detail page (contacts, lead time, products, open and recent orders, activity), logo or initials, archive with an explanation first, restore | `/suppliers`, `/suppliers/new`, `/suppliers/<id>`, `/suppliers/<id>/edit`, `/suppliers/<id>/archive` |
+| `purchasing.py` | Purchase order pages: list (search, supplier, status and inclusive date filters remembered for “← Purchase orders”), new manual order, order detail (edit, review & approve with a signed review, mark ordered, revise, cancel, receive accepted quantities, duplicate) | `/orders`, `/orders/new`, `/orders/<id>` |
 | `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
 | `sales_import.py` | Sales history (totals, by product, each sale) and till-report import: upload, preview, record | `/sales`, `/sales/import` |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
@@ -67,6 +68,8 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `reorder.py` | **Reorder formula** `max(threshold, ceil(avg/day × (lead + safety))) − available stock − outstanding incoming`; case/minimum rounding (`purchase_quantity`), stock cover, stockout-before-delivery, data-quality flags, page filters (`matches`) |
 | `locations.py` | **Stock locations page**: products per place with quantities, owner-set capacity (product slots per place, space per product in its own unit), per-place minimum/target levels, the room check (owner override needs a reason), add/edit locations (type, description, directions, parent, status, photo), archive/restore/delete-if-unused rules, history and undo of a move |
 | `orders.py` | Draft purchase orders per supplier (duplicate drafts refused, receiving place checked for storage); edit, approve (override reason if over the suggestion), mark sent with delivery date, cancel or cancel the remaining quantity. `stage()` names where an order is. Partial receiving is `order_receipt` in `inventory.py` |
+| `order_list.py` | Purchase order list rules: filters, sorting (most recent activity by default), Overdue only when a confirmed date passed with units outstanding, Incomplete estimate when a cost is missing, the next action per status and role |
+| `order_activity.py` | Order version check (stale edits refused), activity log entries, estimates |
 | `suppliers.py` (services) | Supplier form validation (name required, email format, 0–365 days; blank lead/safety = store default 3/2), likely-duplicate names (warned, never merged), the activity log, what archiving affects |
 | `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |
 | `purchase_order.py` | Purchase order **PDF** and pre-written **supplier email** (mailto link) |
@@ -102,6 +105,7 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `test_domain.py` | Reorder maths, atomic moves, idempotency, concurrency, rollback, counts |
 | `test_stock_reviews.py` | Stock reviews: blank vs counted zero, blind counts, one correction per approval, later sales kept, recount history, cancel, partial vs full location, reports |
 | `test_suppliers.py` | Suppliers: list first, create/edit persist, validation, duplicate warning, logo add/replace/remove, lead time change moves the reorder horizon, archive explained and restored, staff and other stores denied |
+| `test_order_list.py` | Purchase order list: combined filters, inclusive dates, From after To, back to the filtered list, sorting, overdue, incomplete estimate, next action per status and role, PDF/email never mark ordered, receiving adds only accepted units |
 | `test_reorder_assistant.py` | Proposal baseline (22), demand/data-quality flags, eligible stock, incoming, cases/minimums, cost unavailable, page filters, drafts, approval, partial receiving, exports |
 | `test_http.py` | Login, roles, store isolation, CSRF, pages, exports |
 | `test_business_workflows.py` | Imports, purchasing, stock reviews, archiving |

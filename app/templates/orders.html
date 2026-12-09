@@ -1,2 +1,44 @@
-{# orders.html: Purchase order list. -#}
-{% extends 'base.html' %}{% block content %}<div class="page-heading"><div><span class="eyebrow">From suggestion to delivery</span><h1>Purchase orders</h1><p class="muted">Draft, approve, send it yourself, then receive what arrives.</p></div><a class="btn btn-primary" href="{{url_for('orders.reorder')}}">Open reorder assistant →</a></div><section class="panel"><div class="table-responsive"><table class="table"><thead><tr><th>Order</th><th>Supplier</th><th>Created (UTC)</th><th>Lines</th><th>Status</th><th></th></tr></thead><tbody>{% for o in orders %}<tr><td>#{{'%04d'|format(o.id)}}</td><td>{{suppliers[o.supplier_id].name}}</td><td>{{o.created_at.strftime('%b %d, %Y')}}</td><td>{{o.items|length}}</td><td><span class="badge {{'warning' if o.status=='draft' else 'soft'}}">{{stages[o.id]}}</span>{% if o.status=='approved' and o.expected_on %}<small class="muted">Due {{o.expected_on.strftime('%b %d')}}</small>{% endif %}</td><td><a href="{{url_for('orders.order_detail',ident=o.id)}}">View order →</a></td></tr>{% else %}<tr><td colspan="6">No purchase orders yet. Start with the reorder assistant.</td></tr>{% endfor %}</tbody></table></div></section>{% endblock %}
+{# orders.html: Purchase order list - filters (applied on Enter / change), match count, overdue, estimates, next action; cards on mobile. -#}
+{% extends 'base.html' %}
+{% block head %}<link rel="stylesheet" href="{{url_for('static',filename='purchasing.css')}}"><script defer src="{{url_for('static',filename='purchasing.js')}}"></script>{% endblock %}
+{% block content %}
+{% set owner=current_user.role=='owner' %}{% set f=filters %}
+<div class="page-heading"><div><span class="eyebrow">Purchasing</span><h1>Purchase orders</h1><p class="muted">From a planned purchase to the delivery you accept.</p></div>{% if owner %}<div class="button-row"><a class="btn btn-outline-secondary" href="{{url_for('orders.reorder')}}">From reorder suggestions</a><a class="btn btn-primary" href="{{url_for('purchasing.new')}}">+ New purchase order</a></div>{% endif %}</div>
+{% if total %}
+<form class="panel po-filters" method="get" data-po-filters role="search" aria-label="Filter purchase orders">
+  <label class="po-search">Search<input class="form-control" type="search" name="q" value="{{f.q}}" placeholder="Order number or supplier" enterkeyhint="search"></label>
+  <label>Supplier<select class="form-select" name="supplier" data-autosubmit><option value="">All suppliers</option>{% for s in suppliers %}<option value="{{s.id}}" {{'selected' if f.supplier==s.id}}>{{s.name}}{{' (archived)' if s.archived}}</option>{% endfor %}</select></label>
+  <label>Status<select class="form-select" name="status" data-autosubmit><option value="">All</option>{% for s in statuses %}<option {{'selected' if f.status==s}}>{{s}}</option>{% endfor %}</select></label>
+  <label>Created from<input class="form-control" type="date" name="start" value="{{request.args.get('start','')}}" data-date-echo aria-describedby="start-echo"><small class="po-date-echo" id="start-echo">{{fmt_date(f.raw_start) if f.raw_start else 'Any date'}}</small></label>
+  <label>To<input class="form-control" type="date" name="end" value="{{request.args.get('end','')}}" data-date-echo aria-describedby="end-echo"><small class="po-date-echo" id="end-echo">{{fmt_date(f.raw_end) if f.raw_end else 'Any date'}}</small></label>
+  <label>Sort<select class="form-select" name="sort" data-autosubmit>{% for k,label in sorts.items() %}<option value="{{k}}" {{'selected' if f.sort==k}}>{{label}}</option>{% endfor %}</select></label>
+  <button class="btn btn-outline-secondary po-apply">Filter</button>
+</form>
+{% for e in errors %}<div class="alert alert-warning" role="alert">{{e}}</div>{% endfor %}
+<div class="po-result-line" role="status"><span>{% if f.active %}<strong>{{rows|length}}</strong> of {{total}} order{{'s' if total!=1}} match{% else %}<strong>{{total}}</strong> purchase order{{'s' if total!=1}}{% endif %}{% if f.start or f.end %} · created {{fmt_date(f.start) if f.start else 'any time'}} – {{fmt_date(f.end) if f.end else 'today'}}, both days included{% endif %}</span>{% if f.active %}<a href="{{url_for('orders.order_list',sort=f.sort if f.sort!='recent' else None)}}">Clear filters</a>{% endif %}</div>
+<section class="panel">
+{% if rows %}
+<div class="table-responsive po-list-wrap"><table class="table po-list"><thead><tr><th>Order</th><th>Supplier</th><th>Created</th><th>Expected delivery</th><th>Items</th>{% if owner %}<th>Order total</th>{% endif %}<th>Status</th><th>Action</th></tr></thead><tbody>
+{% for r in rows %}{% set o=r.order %}{% set t=r.estimate %}{% set href=url_for('orders.order_detail',ident=o.id) %}
+<tr class="{{'po-row-overdue' if r.overdue}}">
+  <td data-label="Order"><span class="po-cell"><a class="po-open" href="{{href}}">#{{'%04d'|format(o.id)}}</a></span></td>
+  <td data-label="Supplier"><span class="po-cell"><a class="po-open po-supplier" href="{{href}}" aria-label="Open order #{{'%04d'|format(o.id)}} from {{r.supplier.name}}">{{r.supplier.name}}</a></span></td>
+  <td data-label="Created"><span class="po-cell">{{fmt_date(r.created.date())}}<small>{{r.created.strftime('%I:%M %p').lstrip('0')}}</small></span></td>
+  <td data-label="Expected delivery"><span class="po-cell">{{fmt_date(o.expected_on) if o.expected_on else 'Not set'}}</span></td>
+  <td data-label="Items"><span class="po-cell">{{o.items|length}}</span></td>
+  {% if owner %}<td data-label="Order total"><span class="po-cell">{% if t.missing %}<strong>Incomplete estimate</strong>{% else %}<strong>{{t.total|money}} USD</strong>{% endif %}<small>{{r.estimate_note}}</small></span></td>{% endif %}
+  <td data-label="Status"><span class="po-cell"><span class="badge po-status po-{{o.status}}{{' po-ordered' if r.status in ('Ordered','Partially received')}}">{{r.status}}</span>{% if r.overdue %} <span class="badge po-overdue-badge">Overdue</span>{% endif %}</span></td>
+  <td data-label="Action"><span class="po-cell"><a class="po-next" href="{{href}}">{{r.action}} →</a></span></td>
+</tr>{% endfor %}
+</tbody></table></div>
+<small class="muted">Dates shown in {{zone}}. Estimates are in USD.</small>
+{% else %}
+<div class="po-empty"><h2>No purchase orders match these filters</h2><p class="muted">Try another supplier, status or date range.</p><a class="btn btn-outline-secondary" href="{{url_for('orders.order_list')}}">Clear filters</a></div>
+{% endif %}
+</section>
+{% else %}
+<section class="panel po-empty"><h2>No purchase orders yet</h2><p class="muted">Create one yourself, or start from what the reorder assistant suggests.</p>
+  {% if owner %}<div class="button-row justify-content-center"><a class="btn btn-primary" href="{{url_for('purchasing.new')}}">Create purchase order</a><a class="btn btn-outline-secondary" href="{{url_for('orders.reorder')}}">From reorder suggestions</a></div>
+  {% else %}<p class="mb-0">The owner creates purchase orders. Deliveries to receive will appear here.</p>{% endif %}</section>
+{% endif %}
+{% endblock %}

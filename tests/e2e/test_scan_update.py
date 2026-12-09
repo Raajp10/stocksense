@@ -184,7 +184,8 @@ def test_purchase_order_receive_routes_and_persists_once(page,scan_url,app):
     expect(page.locator('[data-standalone-fields]')).to_be_hidden()
     page.locator('[name=purchase_order_id]').select_option(str(ident));page.get_by_role('button',name='Review complete order').click()
     expect(page).to_have_url(scan_url+'/orders/'+str(ident))
-    page.get_by_label('I checked these quantities').check();page.get_by_role('button',name='Receive delivery').click()
+    page.get_by_label('Accepted now: Oat milk').fill('4')
+    page.get_by_label('I checked the accepted quantities').check();page.get_by_role('button',name='Receive delivery').click()
     expect(page.get_by_role('alert')).to_contain_text('Order complete')
     page.reload();expect(page.get_by_role('button',name='Receive delivery')).to_have_count(0)
     with app.app_context():
