@@ -142,7 +142,11 @@ Reorder uses the previous 14 completed business-calendar days, including zero-sa
 
 ## Data and hosting
 
-SQLite and uploads live in ignored `instance/` locally. Set `DATABASE_URL` for PostgreSQL and `UPLOAD_DIR` to durable storage in hosting. `render.yaml` describes a Render web service, PostgreSQL database, and persistent media disk, with deployment after CI checks pass. Provisioning these resources may cost money; see [deployment instructions](docs/deployment.md). Production requires `APP_ENV=production` and a random `SECRET_KEY`. Never expose Flask's debugger. Back up PostgreSQL and media together.
+SQLite and uploads live in ignored `instance/` locally. Set `DATABASE_URL` for PostgreSQL and `UPLOAD_DIR` to durable storage in hosting. `render.yaml` describes a Render web service, PostgreSQL database, and persistent media disk, with deployment after CI checks pass. Provisioning these resources may cost money; see [deployment instructions](docs/deployment.md). Production requires `APP_ENV=production`, a random `SECRET_KEY` and a `DATA_ENCRYPTION_KEY` (see below). Never expose Flask's debugger. Back up PostgreSQL and media together.
+
+**Encryption at rest.** Supplier contact details (contact, email, phone, address, notes) and the text of uploaded bills are encrypted in the database with Fernet (`app/crypto.py`), so a copied database file or backup doesn't reveal them. Locally a key is generated once in `instance/data-encryption.key`; in production set `DATA_ENCRYPTION_KEY` (generate with `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). **Back the key up with the database: without it those fields can't be read.** To rotate, put the new key first (`DATA_ENCRYPTION_KEY=new,old`) and run `uv run flask --app app encrypt-data`.
+
+**Staff permissions.** Owners choose what each staff member can see under *Settings → Permissions*: selling prices, costs/revenue/totals (shown as “Hidden” when off), Sales history, till imports, refunds, purchasing, receiving deliveries, supplier contacts and Ask StockSense. Ask answers and CSV downloads follow the same rules, and every change is logged with who made it.
 
 ## Scope and limitations
 

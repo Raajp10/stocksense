@@ -28,14 +28,15 @@
       ('inventory.locations','Stock locations','⌖',ep=='inventory.locations',{}),
       ('inventory.refills','Refill shelves','⇄',ep=='inventory.refills',{}),
       ('inventory.counts','Stock reviews','✓',ep=='inventory.counts' or ep.startswith('reviews.'),{})]),
-    ('Purchasing','↗',[
-      ('orders.reorder','Reorder assistant','↗',ep=='orders.reorder',{}),
-      ('orders.order_list','Purchase orders','▤',ep in ('orders.order_list','orders.order_detail'),{}),
-      ('imports.index','Receive deliveries','⇩',ep.startswith('imports.'),{})]
-      + ([('suppliers.list_suppliers','Suppliers','☰',ep.startswith('suppliers.'),{})] if owner else [])),
-  ] + ([('Sales','$',[
-      ('sales_import.history','Sales history','≡',ep=='sales_import.history',{}),
-      ('sales_import.upload','Import sales','⇣',ep in ('sales_import.upload','sales_import.confirm'),{})])] if owner else []) %}
+    ('Purchasing','↗',
+      ([('orders.reorder','Reorder assistant','↗',ep=='orders.reorder',{}),
+        ('orders.order_list','Purchase orders','▤',ep in ('orders.order_list','orders.order_detail'),{})] if can('purchasing') else [])
+      + ([('imports.index','Receive deliveries','⇩',ep.startswith('imports.'),{})] if can('receive') else [])
+      + ([('suppliers.list_suppliers','Suppliers','☰',ep.startswith('suppliers.'),{})] if can('suppliers') else [])),
+    ('Sales','$',
+      ([('sales_import.history','Sales history','≡',ep in ('sales_import.history','sales_import.all_sales'),{})] if can('sales') else [])
+      + ([('sales_import.upload','Import sales','⇣',ep in ('sales_import.upload','sales_import.confirm'),{})] if can('import_sales') else [])),
+  ]|selectattr(2)|list %}{# a group with no pages this person may open is left out #}
   <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="sidebar-menu">☰ Menu</button>
   <div class="sidebar-menu" id="sidebar-menu">
   <nav class="side-nav" aria-label="Main navigation">
@@ -45,10 +46,11 @@
       <div class="nav-group-items">{% for endpoint,label,i,active,kw in items %}{{ link(endpoint,label,i,active,kw) }}{% endfor %}</div>
     </details>
     {% endfor %}
-    {% if owner %}{{ link('assistant.ask','Ask StockSense','✦',ep=='assistant.ask') }}{% endif %}
+    {% if can('ask') %}{{ link('assistant.ask','Ask StockSense','✦',ep=='assistant.ask') }}{% endif %}
   </nav>
   {% if owner %}{% set settings=[('catalog.manage','Store locations','⌖',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='locations',{'entity':'locations'}),
-      ('catalog.manage','Team access','☺',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='staff',{'entity':'staff'})] %}
+      ('catalog.manage','Team access','☺',ep=='catalog.manage' and (request.view_args or {}).get('entity')=='staff',{'entity':'staff'}),
+      ('access.permissions','Permissions','⚿',ep.startswith('access.'),{})] %}
   <nav class="side-nav side-settings" aria-label="Settings">
     <details class="nav-group"{% if settings|selectattr(3)|list %} open{% endif %}><summary><span>⚙</span>Settings</summary>
       <div class="nav-group-items">{% for endpoint,label,i,active,kw in settings %}{{ link(endpoint,label,i,active,kw) }}{% endfor %}</div>

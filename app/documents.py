@@ -4,7 +4,8 @@ from pathlib import Path
 from uuid import uuid4
 from importlib.util import find_spec
 from flask import Blueprint,render_template,request,redirect,url_for,flash,send_from_directory,current_app,abort
-from flask_login import current_user,login_required
+from flask_login import current_user
+from .services.access import permission_required
 from PIL import Image,ImageOps
 from werkzeug.utils import secure_filename
 from sqlalchemy import select
@@ -29,7 +30,7 @@ def find_import(ident):
 
 
 @imports.route('/imports',methods=['GET','POST'])
-@login_required
+@permission_required('receive')
 def index():
     """Upload page + list of imports. POST: read the file/pasted text and create a draft."""
     if request.method=='POST':
@@ -73,7 +74,7 @@ def index():
 
 
 @imports.route('/imports/<int:ident>',methods=['GET','POST'])
-@login_required
+@permission_required('receive')
 def review(ident):
     """Check items screen: correct names, quantities, costs, location, then add stock."""
     draft=find_import(ident)
@@ -142,7 +143,7 @@ def confirm(ident):
 
 
 @imports.get('/imports/<int:ident>/source')
-@login_required
+@permission_required('receive')
 def source(ident):
     """Download the original uploaded file."""
     draft=find_import(ident)

@@ -4,14 +4,15 @@ import re
 from zoneinfo import ZoneInfo
 from sqlalchemy import select,func
 from ..extensions import db
-from ..models import Store,Product,StockBalance,Location,Sale
-from .common import DomainError
+from ..models import Store,Product,StockBalance,Location,Sale,StockMovement
+from .common import DomainError,units
+from .access import can
 from .reorder import recommendations,utc_bounds
 from .inventory import quantity
 from .ask_provider import model_plan,ProviderError,TOOLS,PERIODS
 
 EXAMPLES=('What should I reorder?', 'What will run out in the next 7 days?',
-          'What were my top 5 sellers last month?', 'Where is Oat milk stored?',
+          'What were my top 5 sellers last month?', 'How many cups did we use last week?', 'Where is Oat milk stored?',
           'How much stock value do I have?', 'Show low stock',
           'Compare Oat milk cost and price', 'Which supplier has the shortest configured lead time?')
 # Always refused, whatever the wording (never sent to a model).
@@ -170,6 +171,7 @@ def local_plan(question,context=None,today=None):
     direction=ranking_direction(q)
     if mentions(words,'reorder') and not re.search(r'\bsold|sales\b',q): plan['tool']='reorder'
     elif re.search(r'run(?:ning)?\s*out|out of stock|will last|days left',q) or mentions(words,'runout'): plan['tool']='runout'
+    elif re.search(r'\b(use|used|using|usage|consumed?|consumption|go through|went through)\b',q) and not re.search(r'\b(sold|sales?|sell|revenue)\b',q): plan['tool']='usage'
     elif re.search(r'low.stock|running low',q) or mentions(words,'low_stock'): plan['tool']='low_stock'
     elif mentions(words,'locations'): plan['tool']='locations'
     elif direction: plan['tool']=direction
@@ -210,11 +212,11 @@ def date_range(plan,today):
 
 
 def period_label(start,end):
-    """'February 2026' for a whole month, otherwise '2026-02-03 to 2026-02-10'."""
+    """'February 2026' for a whole month, otherwise 'Dec 2–8, 2026' (the format Sales history uses)."""
+    from .sales_history import fmt_range
     month_end=(start.replace(day=28)+timedelta(days=4)).replace(day=1)-timedelta(days=1)
     if start.day==1 and end in (month_end,) : return start.strftime('%B %Y')
-    if start==end: return start.isoformat()
-    return f'{start.isoformat()} to {end.isoformat()}'
+    return fmt_range(start,end)
 
 
 def sales_coverage(store_id,timezone):
@@ -239,11 +241,13 @@ def correct_model_plan(plan,question,context,today):
     """
     defaults=local_plan(question,context,today)
     if plan['tool']=='help' and defaults['tool']!='help': plan=dict(defaults)  # model gave up; rules understood it
+    if defaults['tool']=='usage' and plan['tool'] in ('stock','sales','records','help'): plan['tool']='usage'  # "used" is not "sold"
     direction=ranking_direction(question)
     if direction and plan['tool']!='greeting' and re.search(r'\b(sellers?|selling|sold|sales|products?|items?)\b',question,re.I):
         plan['tool']=direction
     explicit_limit=re.search(r'\b(?:top|bottom|first|show|lowest|highest|best|worst|slowest|fastest)\s+(\d+)\b',question,re.I)
     if explicit_limit: plan['limit']=max(1,min(20,int(explicit_limit.group(1))))
+    elif plan['tool'] in ('sales','usage','runout','low_stock','reorder'): plan['limit']=10  # totals and lists: never cut to one row
     elif plan['limit']!=1: plan['limit']=5  # keep the model's 1 for a singular "which product…" question
     if not re.search(r'\b(?:next|within|in)\s+\d+\s+days?',question,re.I): plan['horizon']=7
     if defaults['period']!='last_30_days':
@@ -258,7 +262,7 @@ def answer(actor,question,context=None,prepared=None):
 
     Model output never supplies SQL or authoritative business prose.
     """
-    if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
+    if not actor.active or not can(actor,'ask'): raise DomainError('Your account does not include Ask StockSense. Ask the store owner.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     question=question.strip()
     context=context if FOLLOWUP.search(question) else None
@@ -301,61 +305,124 @@ def answer(actor,question,context=None,prepared=None):
     if query and not selected:
         result.update(title='Product not found',summary=f'No active product matches “{plan["product"]}” in your store. Try its full name or SKU.')
         return result
+    see_money=can(actor,'see_money')
+    if tool in ('sales','top_sellers','slow_sellers') and not can(actor,'sales'):
+        result.update(title='Sales figures are not included in your account',summary='Ask the store owner to turn on “Sales history” for you in Staff permissions. You can still ask about stock, locations, what will run out and what was used in the store.')
+        return result
+    if tool=='reorder' and not can(actor,'purchasing'):
+        result.update(title='Reordering is not included in your account',summary='Ask the store owner about reorders, or ask what will run out soon.')
+        return result
     if tool in ('low_stock','runout','reorder'):
         recs=[r for r in recommendations(actor.store_id,today) if r['product'].id in ids]
         if tool=='low_stock': recs=[r for r in recs if r['low']]
         if tool=='runout': recs=[r for r in recs if r['stock']==0 or (r['days_remaining'] is not None and r['days_remaining']<=plan['horizon'])]
         if tool=='reorder' and not query: recs=[r for r in recs if r['suggested']>0]
         recs.sort(key=lambda r:(r['days_remaining'] if r['days_remaining'] is not None else float('inf'),r['product'].name))
-        titles={'low_stock':'Items at or below reorder level','runout':f'Possible stockouts within {plan["horizon"]} days','reorder':'Your reorder recommendations'}
-        result.update(title=titles[tool],summary=f'{len(recs)} matching products based on current stock and recorded sales.',headers=['Product','On hand','Avg / day','Days left','Approved incoming','Suggested order','Supplier'],total=len(recs))
+        titles={'low_stock':'Items at or below reorder level','runout':f'What may run out in the next {plan["horizon"]} days','reorder':'Your reorder recommendations'}
+        def lasts(r):
+            # Phrases that read naturally after "may run out" and inside a list.
+            if r['stock']==0: return 'already out of stock'
+            if r['days_remaining'] is None: return 'no recent sales or use to estimate from'
+            days=r['days_remaining']
+            if days<1: return 'within a day (today)'
+            when=today+timedelta(days=int(days))
+            return f'in about {units(round(days),"day")} (around {when:%b} {when.day})'
+        if tool=='runout':
+            if not recs:
+                summary=f'Nothing is expected to run out in the next {plan["horizon"]} days, based on sales and use over the last 14 completed days.'
+            elif len(recs)==1:
+                r=recs[0]
+                summary=(f'{r["product"].name} '+('is already out of stock' if r['stock']==0 else f'may run out {lasts(r)}')+f': {units(r["stock"],r["product"].unit)} left, going at about '
+                         f'{r["average"]:.1f} a day.'+(f' Suggested order: {units(r["suggested"],r["product"].unit)} from {r["supplier"].name}.' if r['suggested'] else ''))
+            else:
+                listing='; '.join(f'{r["product"].name} ({lasts(r)})' for r in recs[:5])
+                summary=f'{len(recs)} products may run out in the next {plan["horizon"]} days: {listing}'+('…' if len(recs)>5 else '.')
+        elif tool=='reorder':
+            summary=(f'Reorder {len(recs)} {"product" if len(recs)==1 else "products"}: '+'; '.join(f'{units(r["suggested"],r["product"].unit)} of {r["product"].name}' for r in recs[:5])+('…' if len(recs)>5 else '.')) if recs else 'Nothing needs reordering right now.'
+        else:
+            summary=(f'{len(recs)} {"product is" if len(recs)==1 else "products are"} at or below the reorder level: '+', '.join(r['product'].name for r in recs[:6])+('…' if len(recs)>6 else '.')) if recs else 'No products are at or below their reorder level.'
+        result.update(title=titles[tool],summary=summary,headers=['Product','On hand','Sold or used / day','Runs out','Approved incoming','Suggested order','Supplier'],total=len(recs))
         for r in recs[:plan['limit']]:
-            result['rows'].append([r['product'].name,str(r['stock'])+' '+r['product'].unit,f'{r["average"]:.2f}',f'{r["days_remaining"]:.1f}' if r['days_remaining'] is not None else 'No sales estimate',str(r['incoming']),str(r['suggested']),r['supplier'].name])
+            unit=r['product'].unit
+            out=('Now' if r['stock']==0 else f'{today+timedelta(days=int(r["days_remaining"])):%b} {(today+timedelta(days=int(r["days_remaining"]))).day} ({r["days_remaining"]:.1f} days)' if r['days_remaining'] is not None else 'No recent sales or use')
+            result['rows'].append([r['product'].name,units(r['stock'],unit),f'{r["average"]:.1f}',out,units(r['incoming'],unit),units(r['suggested'],unit),r['supplier'].name])
             if query:
-                result['notes'].append(f'{r["product"].name}: {r["sold"]} units / {r["days"]} completed days; coverage {r["coverage"]} days. Target = max(threshold {r["threshold"]}, rounded-up sales forecast {r["forecast"]}) = {r["target"]}. Order = max(0, {r["target"]} − {r["stock"]} on hand − {r["incoming"]} approved incoming) = {r["suggested"]}.')
-        result['notes'].append('Sales average uses up to 14 completed store-calendar days, excluding today. No recent sales means no depletion estimate; stockouts are estimates, not guarantees. Approved incoming stock reduces suggested orders but has no arrival-date forecast.')
-        result['links']=[('Review reorder list','/reorder')]
+                result['notes'].append(f'{r["product"].name}: {units(r["sold"],unit)} sold or used in {units(r["days"],"completed day")}; coverage {r["coverage"]} days. Target = max(threshold {r["threshold"]}, rounded-up forecast {r["forecast"]}) = {r["target"]}. Order = max(0, {r["target"]} − {r["stock"]} on hand − {r["incoming"]} approved incoming) = {r["suggested"]}.')
+        result['notes'].append('The daily rate uses sales and stock used in the store over up to 14 completed days (today excluded). Run-out dates are estimates, not guarantees; approved incoming stock lowers suggested orders.')
+        result['links']=[('Review reorder list','/reorder')] if can(actor,'purchasing') else [('Open products','/products')]
     elif tool=='stock':
-        result.update(title='Stock on hand',summary=f'{len(selected)} matching products in your store.',headers=['Product','SKU','Category','On hand','Reorder level'],total=len(selected))
-        result['rows']=[[p.name,p.sku,p.category,str(quantity(actor.store_id,p.id))+' '+p.unit,str(p.reorder_level)] for p in selected[:plan['limit']]]
+        stock=[(p,quantity(actor.store_id,p.id)) for p in selected]
+        result.update(title='Stock on hand',summary=(f'{selected[0].name}: {units(stock[0][1],selected[0].unit)} in stock (reorder level {stock[0][0].reorder_level}).' if len(selected)==1
+                       else f'Current stock for {len(selected)} products.'),headers=['Product','SKU','Category','On hand','Reorder level'],total=len(selected))
+        result['rows']=[[p.name,p.sku,p.category,units(q,p.unit),str(p.reorder_level)] for p,q in stock[:plan['limit']]]
         result['links']=[('Open products','/products')]
     elif tool=='locations':
         rows=db.session.execute(select(Product.name,Location.code,Location.name,StockBalance.quantity,Product.unit).join(StockBalance,(StockBalance.product_id==Product.id)&(StockBalance.store_id==Product.store_id)).join(Location,(Location.id==StockBalance.location_id)&(Location.store_id==StockBalance.store_id)).where(Product.store_id==actor.store_id,Product.id.in_(ids),StockBalance.quantity>0).order_by(Product.name,Location.code)).all()
-        result.update(title='Where your stock is stored',summary=f'{len(rows)} product/location balances with stock available.',headers=['Product','Location','Description','Quantity','Unit'],rows=[list(r) for r in rows[:plan['limit']]],total=len(rows),links=[('Open stock locations','/locations')])
-    else:
+        names=sorted({r[0] for r in rows})
+        summary=(f'{names[0]} is at '+', '.join(f'{code} ({units(q,unit)})' for _,code,_,q,unit in rows)+'.') if len(names)==1 else f'{len(rows)} places hold stock of {len(names)} products.'
+        result.update(title='Where your stock is stored',summary=summary if rows else 'No stock of that is recorded anywhere right now.',headers=['Product','Location','Description','Quantity'],rows=[[n,code,desc,units(q,unit)] for n,code,desc,q,unit in rows[:plan['limit']]],total=len(rows),links=[('Open stock locations','/locations')])
+    elif tool=='usage':
         start,end=date_range(plan,today);lo,hi=utc_bounds(start,end+timedelta(days=1),store.timezone)
-        sold=db.session.execute(select(Sale.product_id,func.sum(Sale.quantity),func.sum(Sale.quantity*Sale.price_cents)).where(Sale.store_id==actor.store_id,Sale.effective_at>=lo,Sale.effective_at<hi).group_by(Sale.product_id)).all()
-        totals={pid:(int(units),int(revenue)) for pid,units,revenue in sold}
+        used=db.session.execute(select(StockMovement.product_id,func.sum(-StockMovement.delta)).where(StockMovement.store_id==actor.store_id,StockMovement.kind=='use',StockMovement.created_at>=lo,StockMovement.created_at<hi,StockMovement.product_id.in_(ids)).group_by(StockMovement.product_id)).all()
+        by_id={p.id:p for p in selected}
+        rows=sorted(((by_id[pid],int(q)) for pid,q in used),key=lambda t:(-t[1],t[0].name))
+        span=period_label(start,end)
+        if not rows:
+            summary=f'Nothing was recorded as used in the store for {span}.'+(' Products are counted here when staff record “Used in store” on Scan & update.' if not query else '')
+        elif len(rows)==1:
+            summary=f'{span}: {units(rows[0][1],rows[0][0].unit)} of {rows[0][0].name} used in the store.'
+        else:
+            summary=f'{span}: {len(rows)} supplies used in the store. Most used: '+'; '.join(f'{p.name} ({units(q,p.unit)})' for p,q in rows[:3])+'.'
+        result.update(title=f'Used in the store · {span}',summary=summary,headers=['Product','SKU','Used']+(['Cost'] if see_money else []),
+                      rows=[[p.name,p.sku,units(q,p.unit)]+([money(q*p.cost_cents)] if see_money else []) for p,q in rows[:plan['limit']]],total=len(rows))
+        result['notes'].append(f'{span} ({store.timezone}). Stock used in the store is not a sale and never counts as revenue; it does count towards reorder suggestions.')
+        result['links']=[('Open Sales history','/sales?start='+start.isoformat()+'&end='+end.isoformat())] if can(actor,'sales') else [('Open products','/products')]
+    else:
+        from .revenue import by_product
+        start,end=date_range(plan,today);lo,hi=utc_bounds(start,end+timedelta(days=1),store.timezone)
+        totals={pid:(t['units'],t['net']) for pid,t in by_product(actor.store_id,lo,hi).items()}  # net of discounts and refunds
         # Include archived products with historical sales; they still count toward recorded revenue.
         historical=db.session.scalars(select(Product).where(Product.store_id==actor.store_id)).all()
-        ranked=[(p,*totals.get(p.id,(0,0))) for p in historical if (not query or query in p.name.casefold() or query==p.sku.casefold()) and (len(mentioned)<=1 or p.id in ids) and (not p.archived or p.id in totals)]
+        ranked=[(p,*totals.get(p.id,(0,0))) for p in historical if (not query or query in p.name.casefold() or query==p.sku.casefold()) and (len(mentioned)<=1 or p.id in ids) and (not p.archived or p.id in totals) and p.usage!='used']
         ranked.sort(key=lambda row:((-row[1] if tool!='slow_sellers' else row[1]),row[0].name))
-        label=f'{start.isoformat()} through {end.isoformat()} ({store.timezone})'
+        label=f'{period_label(start,end)} ({store.timezone} dates, both days included)'
+        span=period_label(start,end)
+        money_cols=['Revenue'] if see_money else []
         if tool=='sales':
-            units=sum(r[1] for r in ranked);revenue=sum(r[2] for r in ranked)
+            revenue=sum(r[2] for r in ranked)
             value=sum(quantity(actor.store_id,p.id)*p.cost_cents for p in historical if not query or query in p.name.casefold() or query==p.sku.casefold())
-            sold_rows=[r for r in ranked if r[1]>0]
-            span=period_label(start,end)
-            if units:
+            sold_rows=[r for r in ranked if r[1]>0 or r[2]]
+            if sold_rows:
+                unit_set={p.unit for p,_,_ in sold_rows};n=len(sold_rows)
+                if len(unit_set)==1:  # one unit: a total quantity means something
+                    amount=f'{units(sum(r[1] for r in sold_rows),next(iter(unit_set)))} sold'+(f' across {n} products' if n>1 else '')
+                else:
+                    amount=f'{n} products sold (their quantities are in {len(unit_set)} different units, so they are not added up)'
                 best=sold_rows[0]
-                summary=(f'{span}: {units} units sold for {money(revenue)} in recorded revenue across {len(sold_rows)} '
-                         f'{"product" if len(sold_rows)==1 else "products"}. Best seller: {best[0].name} ({best[1]} units, {money(best[2])}).')
+                summary=(f'{span}: {money(revenue)} in sales revenue; ' if see_money else f'{span}: ')+amount+f'. Best seller: {best[0].name} ({units(best[1],best[0].unit)}'+(f', {money(best[2])}' if see_money else '')+').'
             else:
                 first,last=sales_coverage(actor.store_id,store.timezone)
-                summary=(f'No sales are recorded for {span}. '+(f'Your recorded sales run from {first.isoformat()} to {last.isoformat()}, so ask about a period inside those dates.'
+                summary=(f'No sales are recorded for {span}. '+(f'Your recorded sales run from {first:%b} {first.day}, {first.year} to {last:%b} {last.day}, {last.year}, so ask about a period inside those dates.'
                          if first else 'No sales have been recorded in this store yet.'))
-            result.update(title=f'Sales · {span}',summary=summary,headers=['Product','SKU','Units sold','Recorded revenue','Share of revenue'],
-                rows=[[p.name,p.sku,str(u),money(r),f'{r/revenue:.0%}' if revenue else '–'] for p,u,r in sold_rows[:plan['limit']]],total=len(sold_rows))
-            result['notes'].append(f'Current stock value at catalog cost: {money(value)}. Revenue uses saved sale prices; it is not profit, and unrecorded sales are not included.')
-            # "How much stock value do I have?" is about inventory on hand, so lead with that figure.
-            if re.search(r'\b(?:stock|inventory)\s+(?:value|worth)\b|\bvalue of (?:my |the )?(?:stock|inventory)\b|\bworth\b',question,re.I):
-                result.update(title='Stock value',summary=f'Your current stock is worth {money(value)} at catalog cost. '+summary)
+            result.update(title=f'Sales · {span}',summary=summary,headers=['Product','SKU','Sold']+(['Revenue','Share of revenue'] if see_money else []),
+                rows=[[p.name,p.sku,units(u,p.unit)]+([money(r),f'{r/revenue:.0%}' if revenue else '–'] if see_money else []) for p,u,r in sold_rows[:plan['limit']]],total=len(sold_rows))
+            if see_money:
+                result['notes'].append(f'Revenue = sales at the price saved on each sale, minus discounts and refunds, before tax (the same figure as Sales history). It is not profit. Current stock value at catalog cost: {money(value)}.')
+                # "How much stock value do I have?" is about inventory on hand, so lead with that figure.
+                if re.search(r'\b(?:stock|inventory)\s+(?:value|worth)\b|\bvalue of (?:my |the )?(?:stock|inventory)\b|\bworth\b',question,re.I):
+                    result.update(title='Stock value',summary=f'Your current stock is worth {money(value)} at catalog cost. '+summary)
         else:
             if tool=='top_sellers': ranked=[r for r in ranked if r[1]>0]
-            result.update(title='Top sellers' if tool=='top_sellers' else 'Slowest sellers',summary=f'{len(ranked)} matching products. Ranked by recorded units sold, '+('lowest first (including zero sales).' if tool=='slow_sellers' else 'highest first.'),headers=['Product','SKU','Units sold','Recorded revenue'],rows=[[p.name,p.sku,str(units),money(revenue)] for p,units,revenue in ranked[:plan['limit']]],total=len(ranked))
+            if ranked:
+                lead=ranked[0]
+                summary=(f'{lead[0].name} sold the {"most" if tool=="top_sellers" else "least"} {"on" if start==end else "in"} {span}: {units(lead[1],lead[0].unit)}'+(f' ({money(lead[2])})' if see_money else '')+'.'
+                         +(f' Ranked by quantity sold, {"highest first" if tool=="top_sellers" else "lowest first (including zero sales)"}.' if len(ranked)>1 or tool=='slow_sellers' else ''))
+            else:
+                summary=f'No sales are recorded for {span}.'
+            result.update(title=('Top sellers' if tool=='top_sellers' else 'Slowest sellers')+f' · {span}',summary=summary,headers=['Product','SKU','Sold']+money_cols,rows=[[p.name,p.sku,units(u,p.unit)]+([money(r)] if see_money else []) for p,u,r in ranked[:plan['limit']]],total=len(ranked))
         result['notes'].insert(0,label)
-        result['links']=[('Open dashboard','/?start='+start.isoformat()+'&end='+end.isoformat())]
-    if result['total']>len(result['rows']): result['notes'].append(f'Showing {len(result["rows"])} of {result["total"]} matches. Ask for up to 20 or specify a product.')
+        result['links']=[('Open Sales history','/sales?start='+start.isoformat()+'&end='+end.isoformat())]
+    if result['total']>len(result['rows']): result['notes'].append(f'Showing {len(result["rows"])} of {result["total"]}. Ask for “top 20” or name a product to see more.')
     if not result['rows']: result['notes'].append('No matching records were found. This does not prove there were no unrecorded sales or deliveries.')
     rag(actor,store,today,question,result)
     return result
@@ -410,7 +477,7 @@ _structured_answer=answer
 
 def answer(actor,question,context=None):
     """Use exact analytics for numerical lookups and open retrieval for broader questions."""
-    if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
+    if not actor.active or not can(actor,'ask'): raise DomainError('Your account does not include Ask StockSense. Ask the store owner.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
     question=normalize_question(question)
     if is_write_request(question): return _structured_answer(actor,question,context)

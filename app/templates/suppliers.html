@@ -2,7 +2,7 @@
 {% extends 'base.html' %}{% from '_supplier.html' import supplier_avatar %}
 {% block content %}
 <div class="loc-heading"><div><h1>Suppliers</h1><p class="muted mb-0">Who you buy from, how to reach them, and how long deliveries take.</p></div>
-  <div class="loc-heading-actions"><a class="btn btn-primary" href="{{url_for('suppliers.new')}}">+ Add supplier</a></div></div>
+  <div class="loc-heading-actions">{% if current_user.role=='owner' %}<a class="btn btn-primary" href="{{url_for('suppliers.new')}}">+ Add supplier</a>{% endif %}</div></div>
 <form class="sup-toolbar" method="get" role="search">
   <input type="hidden" name="status" value="{{status}}">
   <label class="sup-search">Search suppliers<input class="form-control" type="search" name="q" value="{{term}}" placeholder="Name, contact, email or phone"></label>
@@ -22,15 +22,15 @@
   <td>{{s.lead_time_days}} day{{'s' if s.lead_time_days!=1}}<small>+ {{s.safety_days}} safety</small></td>
   <td><span class="badge {{'soft' if not s.archived else 'warning'}}">{{'Archived' if s.archived else 'Active'}}</span></td>
   <td class="sup-actions"><a class="btn btn-sm btn-outline-secondary" href="{{url_for('suppliers.detail',ident=s.id)}}" aria-label="Open {{s.name}}">Open</a>
-    <details class="loc-menu"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions for {{s.name}}">⋯</summary><div class="loc-menu-list">
+    {% if current_user.role=='owner' %}<details class="loc-menu"><summary class="btn btn-sm btn-outline-secondary" aria-label="More actions for {{s.name}}">⋯</summary><div class="loc-menu-list">
       <a href="{{url_for('suppliers.edit',ident=s.id)}}">Edit</a>
       {% if s.archived %}<form method="post" action="{{url_for('suppliers.restore',ident=s.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button>Restore</button></form>
       {% else %}<a href="{{url_for('suppliers.archive',ident=s.id)}}">Archive…</a>{% endif %}
-    </div></details></td>
+    </div></details>{% endif %}</td>
 </tr>{% endfor %}
 </tbody></table></div>
 {% elif term %}<p class="muted mb-0">No {{status}} suppliers match “{{term}}”.</p>
 {% elif status=='archived' %}<p class="muted mb-0">No archived suppliers.</p>
-{% else %}<p class="muted mb-0">No suppliers yet. <a href="{{url_for('suppliers.new')}}">Add your first supplier</a>.</p>{% endif %}
+{% else %}<p class="muted mb-0">No suppliers yet.{% if current_user.role=='owner' %} <a href="{{url_for('suppliers.new')}}">Add your first supplier</a>.{% endif %}</p>{% endif %}
 </section>
 {% endblock %}

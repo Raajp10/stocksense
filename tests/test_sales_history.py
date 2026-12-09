@@ -5,7 +5,6 @@ import io
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
-import pytest
 from sqlalchemy import select, func
 from app.extensions import db
 from app.models import Product, Sale, Operation
@@ -14,7 +13,6 @@ from app.services.reporting import report
 from app.services.sales_history import fmt_range, history
 from app.services.catalog_import import read_rows
 from app.services.sales_import import preview, apply
-from app.services.common import DomainError
 
 ZONE = ZoneInfo('America/Chicago')
 
@@ -50,7 +48,7 @@ def sell(owner, product_id, qty, when=None, source=None, location=1):
 
 def csv_rows(response):
     lines = response.get_data(as_text=True).splitlines()
-    start = next(i for i, l in enumerate(lines) if l.startswith('Sale ID'))
+    start = next(i for i, l in enumerate(lines) if l.startswith('Type,'))
     return list(csv.DictReader(lines[start:]))
 
 
@@ -104,7 +102,7 @@ def test_revenue_uses_price_at_sale_and_reconciles_with_records_csv_and_overview
     assert round(sum(float(r['Amount']) for r in rows) * 100) == saved and len(rows) == data['summary']['sales'] == 2
     assert report(1, data['filters']['start'].isoformat(), data['filters']['end'].isoformat())['revenue'] == saved
     page = signed_in.get('/sales').get_data(as_text=True)
-    assert '$23.00' in page and 'before tax' in page and "doesn't record discounts or refunds" in page
+    assert '$23.00' in page and 'before tax' in page and 'minus refunds given in these dates' in page
 
 
 def test_filters_work_together_on_cards_breakdown_recent_and_csv(app, owner, signed_in):
@@ -156,22 +154,22 @@ def till(rows):
     return text.encode()
 
 
-def run_import(owner, data, name='till.csv', confirm_overlap=False):
+def run_import(owner, data, name='till.csv', separate=False):
     result = preview(1, read_rows(data, name), data)
-    todo = [l for l in result['lines'] if 'error' not in l and 'duplicate' not in l]
-    if result['blocked']:
+    todo = [l for l in result['lines'] if 'error' not in l]
+    if (result['blocked'] or result['nothing_new']) and not separate:
         return result, None
-    return result, apply(owner, todo, result['digest'], [1, 2], content=result['content'], filename=name, confirm_overlap=confirm_overlap)
+    return result, apply(owner, todo, result['digest'], [1, 2], content=result['content'], filename=name, separate=separate)
 
 
 def test_receipt_ids_make_repeated_and_overlapping_imports_safe(app, owner):
     d = (today() - timedelta(days=1)).isoformat()
     first = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, 'R-2', 'Oat milk', 2, '11.00']])
     result, out = run_import(owner, first)
-    assert result['ready'] == 2 and out == {'lines': 2, 'skipped': 0, 'units': 3, 'revenue_cents': 1650}
+    assert result['ready'] == 2 and out == {'lines': 2, 'skipped': 0, 'reduced': 0, 'units': 3, 'revenue_cents': 1650}
     stock = quantity(1, 1)
     again, out = run_import(owner, first)  # exactly the same file
-    assert again['blocked'] and out is None
+    assert again['nothing_new'] and again['skipped'] == 2 and out is None
     # an overlapping export: R-2 again plus a new receipt R-3
     overlap = till([['Receipt #', 'Date', 'Item', 'Qty', 'Gross Sales'], ['R-2', d, 'Oat milk', 2, '11.00'], ['R-3', d, 'Oat milk', 1, '5.50']])
     result, out = run_import(owner, overlap)
@@ -180,21 +178,47 @@ def test_receipt_ids_make_repeated_and_overlapping_imports_safe(app, owner):
     assert db.session.scalar(select(func.sum(Sale.quantity * Sale.price_cents)).where(Sale.store_id == 1)) == 1650 + 550
 
 
-def test_resaved_file_without_ids_is_refused_and_same_day_overlap_needs_confirmation(app, owner):
+def test_reports_without_receipt_ids_only_add_the_extra_quantity(app, owner):
     d = (today() - timedelta(days=1)).isoformat()
-    original = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 2, '11.00']])
+    original = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 2, '11.00']])  # midday export
     run_import(owner, original)
     resaved = till([['Item', 'Qty', 'Gross Sales', 'Date'], ['Oat milk', 2, '11.00', d], ['', '', '', '']])  # other bytes, same sales
     result, out = run_import(owner, resaved)
     assert result['already_imported'] and out is None
-    different = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 1, '5.50']])
-    result, _ = preview(1, read_rows(different, 'b.csv'), different), None
-    assert result['overlaps'] == 1
-    with pytest.raises(DomainError):
-        run_import(owner, different)
-    _, out = run_import(owner, different, confirm_overlap=True)
-    assert out['lines'] == 1
-    assert db.session.scalar(select(func.count(Sale.id)).where(Sale.store_id == 1)) == 2
+    smaller = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 1, '5.50']])  # already covered by the 2 recorded
+    result, out = run_import(owner, smaller)
+    assert result['ready'] == 0 and result['skipped'] == 1 and 'already recorded 2' in result['lines'][0]['covered'] and out is None
+    later = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 3, '16.50']])  # end-of-day export: 3 in total
+    result, out = run_import(owner, later)
+    assert result['reduced'] == 1 and result['units'] == 1 and result['revenue_cents'] == 550 and 'only the 1 extra' in result['lines'][0]['partial']
+    assert out == {'lines': 1, 'skipped': 0, 'reduced': 1, 'units': 1, 'revenue_cents': 550}
+    assert db.session.scalar(select(func.sum(Sale.quantity)).where(Sale.store_id == 1)) == 3  # never more than the till's total
+    second_till = till([['Date', 'Item', 'Qty', 'Gross Sales', 'Register'], [d, 'Oat milk', 1, '5.50', 'Till 2']])
+    _, out = run_import(owner, second_till, separate=True)  # the owner says these are different sales
+    assert out['lines'] == 1 and db.session.scalar(select(func.sum(Sale.quantity)).where(Sale.store_id == 1)) == 4
+
+
+def test_mixed_file_checks_receipt_lines_and_unreceipted_lines_separately(app, owner):
+    d = (today() - timedelta(days=1)).isoformat()
+    run_import(owner, till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, '', 'Oat milk', 2, '11.00']]))
+    again = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, '', 'Oat milk', 3, '16.50'], [d, 'R-2', 'Oat milk', 1, '5.50']])
+    result, out = run_import(owner, again)
+    notes = {l['transaction']: l for l in result['lines']}
+    assert 'duplicate' in notes['R-1'] and notes['']['record'] == 1 and notes['R-2']['record'] == 1
+    assert out['lines'] == 2 and out['units'] == 2
+    assert db.session.scalar(select(func.sum(Sale.quantity)).where(Sale.store_id == 1)) == 1 + 2 + 1 + 1
+
+
+def test_discounts_and_net_sales_from_the_till(app, owner):
+    d = (today() - timedelta(days=1)).isoformat()
+    data = till([['Date', 'Item', 'Qty', 'Gross Sales', 'Discounts', 'Net Sales'], [d, 'Oat milk', 2, '$11.00', '-$1.00', '$10.00']])
+    result, out = run_import(owner, data)
+    line = result['lines'][0]
+    assert (line['unit_cents'], line['discount_cents']) == (550, 100) and out['revenue_cents'] == 1000
+    sale = db.session.scalar(select(Sale).order_by(Sale.id.desc()))
+    assert (sale.discount_cents, sale.source) == (100, 'imported')
+    data = history(1, {})
+    assert data['summary']['revenue'] == 1000 and data['summary']['discounts'] == 100 and data['summary']['gross'] == 1100
 
 
 def test_import_page_reports_imported_skipped_and_failed(app, owner, signed_in):

@@ -80,6 +80,10 @@ def compare_compatible_barcode_types(context,inspected_column,metadata_column,in
         and isinstance(inspected_type,sa.String) and isinstance(metadata_type,sa.String)
         and inspected_type.length in (32,48) and metadata_type.length==48):
         return False
+    # Encrypted columns (app/crypto.py) store text; SQLite ignores VARCHAR lengths, and PostgreSQL was widened to TEXT.
+    from app.crypto import Encrypted
+    if isinstance(metadata_column.type,Encrypted) and isinstance(inspected_type,sa.String):
+        return False if context.dialect.name=='sqlite' or isinstance(inspected_type,sa.Text) else None
     return None
 
 

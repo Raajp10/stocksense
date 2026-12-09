@@ -3,7 +3,8 @@ from datetime import date, datetime
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, session, url_for
-from flask_login import current_user, login_required
+from flask_login import current_user
+from .services.access import permission_required
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from sqlalchemy import select
 from .extensions import db
@@ -56,7 +57,7 @@ def list_url():
 
 
 @purchasing.route('/orders/new', methods=['GET', 'POST'])
-@login_required
+@permission_required('purchasing')
 def new():
     owner()
     if request.method == 'POST':

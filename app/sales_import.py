@@ -1,4 +1,4 @@
-"""Owner imports the till/POS "item sales" export (Square, Toast, Clover, any CSV/Excel): upload -> preview -> record."""
+"""Till imports (upload -> preview -> record) and Sales history. Staff need the matching permission (services/access.py)."""
 import json
 from pathlib import Path
 from uuid import uuid4
@@ -8,7 +8,8 @@ from flask_login import current_user
 from sqlalchemy import select
 from .extensions import db
 from .models import Location
-from .routes import owner_required, fail
+from .routes import fail
+from .services.access import permission_required, can
 from .services.catalog_import import read_rows
 from .services.sales_import import preview, apply
 from .services.common import DomainError
@@ -31,7 +32,7 @@ def _locations():
 
 
 @sales_import.route('/sales/import', methods=['GET', 'POST'])
-@owner_required
+@permission_required('import_sales')
 def upload():
     """GET: upload page. POST: read the till export and show a preview; nothing is saved yet."""
     if request.method == 'POST':
@@ -44,7 +45,7 @@ def upload():
             _pending(token).write_text(json.dumps({'store_id': current_user.store_id, 'user_id': current_user.id,
                                                    'filename': file.filename[:200], 'digest': result['digest'], 'content': result['content'],
                                                    'failed': result['problems'], 'skipped': result['skipped'],
-                                                   'lines': [l for l in result['lines'] if 'error' not in l and 'duplicate' not in l]}))
+                                                   'lines': [l for l in result['lines'] if 'error' not in l]}))
             return render_template('sales_import.html', result=result, token=token, filename=file.filename, locations=_locations())
         except DomainError as exc:
             fail(exc)
@@ -52,7 +53,7 @@ def upload():
 
 
 @sales_import.post('/sales/import/confirm')
-@owner_required
+@permission_required('import_sales')
 def confirm():
     """Record every previewed sale in one transaction, then delete the pending file."""
     path = _pending(request.form.get('token', ''))
@@ -69,13 +70,14 @@ def confirm():
         pass
     try:
         result = apply(current_user, pending['lines'], pending['digest'], order, content=pending.get('content'),
-                       filename=pending['filename'], confirm_overlap=request.form.get('confirm_overlap') == 'yes')
+                       filename=pending['filename'], separate=request.form.get('separate') == 'yes')
         path.unlink(missing_ok=True)
-        skipped = result['skipped'] + pending.get('skipped', 0)
-        failed = pending.get('failed', 0)
-        flash(f"Imported {result['lines']} line{'' if result['lines'] == 1 else 's'} from {pending['filename']}: "
-              f"{result['revenue_cents'] / 100:,.2f} in sales. Skipped {skipped} already-imported line{'' if skipped == 1 else 's'}; "
-              f"{failed} row{'' if failed == 1 else 's'} failed (not matched). Stock and reorder suggestions are updated.", 'success')
+        skipped, failed, reduced = result['skipped'], pending.get('failed', 0), result['reduced']
+        amount = f"${result['revenue_cents'] / 100:,.2f}" if can(current_user, 'see_money') else 'the'
+        flash(f"Imported {result['lines']} line{'' if result['lines'] == 1 else 's'} from {pending['filename']}: {amount} in sales. "
+              f"Skipped {skipped} line{'' if skipped == 1 else 's'} already imported"
+              + (f"; recorded only the extra quantity on {reduced} line{'' if reduced == 1 else 's'}" if reduced else '')
+              + f"; {failed} row{'' if failed == 1 else 's'} failed. Stock and reorder suggestions are updated.", 'success')
         days = sorted(l['day'] for l in pending['lines'])
         return redirect(url_for('sales_import.history', start=days[0], end=days[-1], source='imported'))
     except DomainError as exc:
@@ -99,7 +101,7 @@ def _sales_link():
 
 
 @sales_import.get('/sales')
-@owner_required
+@permission_required('sales')
 def history():
     """Owner: sales for chosen dates - revenue, number of sales, products sold, breakdown and recent sales."""
     from .services.sales_history import history as build, SOURCES, SORTS, RECENT, fmt_date
@@ -112,7 +114,7 @@ def history():
 
 
 @sales_import.get('/sales/all')
-@owner_required
+@permission_required('sales')
 def all_sales():
     """Every sale behind the page's totals, same filters, 100 per page."""
     from .services.sales_history import history as build, SOURCES, fmt_date
@@ -126,7 +128,7 @@ def all_sales():
 
 
 @sales_import.get('/sales/export.csv')
-@owner_required
+@permission_required('sales')
 def export():
     """CSV of exactly what the page shows (same dates, search, source and product), one row per sale."""
     from .routes import csv_response
@@ -139,15 +141,23 @@ def export():
     if f['q']: scope.append(f'search “{f["q"]}”')
     if f['source']: scope.append(f'source {SOURCES[f["source"]]}')
     if data['focus']: scope.append(f'product {data["focus"]["product"].name}')
+    money_ok, price_ok = can(current_user, 'see_money'), can(current_user, 'see_prices')
+    def cash(cents, allowed=True):
+        return f"{cents / 100:.2f}" if allowed else 'Hidden'
+    summary = data['summary']
     notes = ['Sales history: ' + ', '.join(scope) + '.',
-             f'{data["summary"]["sales"]} sales, revenue {data["summary"]["revenue"] / 100:.2f}.',
-             'Revenue = quantity × the selling price saved on each sale, before tax. Discounts and refunds are not recorded.']
+             f'{summary["sales"]} sales and {summary["refund_count"]} refunds; revenue {cash(summary["revenue"], money_ok)} '
+             f'(sold {cash(summary["gross"], money_ok)} − discounts {cash(summary["discounts"], money_ok)} − refunds {cash(summary["refunds"], money_ok)}).',
+             'Revenue = quantity × the price saved on each sale − its discount, minus refunds given in these dates; before tax. '
+             'Refund rows have negative amounts. Stock used in the store and waste are not included.']
     from zoneinfo import ZoneInfo
     from datetime import timezone as tz
     def local(dt):
         return dt.replace(tzinfo=tz.utc).astimezone(ZoneInfo(data['zone'])).strftime('%Y-%m-%d %H:%M')
-    return csv_response('sales-history', ['Sale ID', f'Date and time ({data["zone"]})', 'SKU', 'Product', 'Quantity', 'Unit',
-                                         'Unit price', 'Amount', 'Source', 'Reference', 'Location', 'Recorded by'],
-        [[r['sale'].id, local(r['sale'].effective_at), r['product'].sku, r['product'].name, r['sale'].quantity, r['product'].unit,
-          f"{r['sale'].price_cents / 100:.2f}", f"{r['amount'] / 100:.2f}", r['source_label'], r['reference'],
-          r['location'].code, r['user'].name] for r in data['rows']], notes=notes)
+    return csv_response('sales-history', ['Type', 'Sale ID', f'Date and time ({data["zone"]})', 'SKU', 'Product', 'Quantity', 'Unit',
+                                         'Unit price', 'Discount', 'Amount', 'Source', 'Reference', 'Location', 'Recorded by'],
+        [['Refund' if r['kind'] == 'refund' else 'Sale', r['sale'].id, local(r['at']), r['product'].sku, r['product'].name,
+          -r['quantity'] if r['kind'] == 'refund' else r['quantity'], r['product'].unit,
+          cash(r['price'], price_ok) if r['price'] is not None else '', cash(r['discount'], money_ok), cash(r['amount'], money_ok),
+          r['source_label'], r['reference'] + (f" · {r['refund'].reason}" if r['kind'] == 'refund' else ''),
+          r['location'].code if r['location'] else '', r['user'].name] for r in data['rows']], notes=notes)

@@ -1,0 +1,24 @@
+{# staff_permissions.html: Owner chooses what each staff member can see and do. Every change is logged. -#}
+{% extends 'base.html' %}{% block content %}
+<div class="page-heading"><div><span class="eyebrow">Settings</span><h1>Staff permissions</h1>
+<p class="muted">Give each person only what they need. Anything they can't see is hidden everywhere: on pages, in downloads and in Ask StockSense answers.</p></div>
+<a class="btn btn-outline-secondary" href="{{url_for('catalog.manage',entity='staff')}}">Team access</a></div>
+<section class="panel perm-always"><h2>Every staff member can always</h2>
+<ul>{% for item in always %}<li>{{item}}</li>{% endfor %}</ul>
+<p class="small muted mb-0">Only owners can: {{owner_only}}</p></section>
+{% set groups=[('Money',['see_prices','see_money']),('Sales',['sales','import_sales','refunds']),('Purchasing',['purchasing','receive','suppliers']),('Assistant',['ask'])] %}
+{% for person in people %}{% set has=granted[person.id] %}
+<section class="panel perm-person{{' is-saved' if saved==person.id}}" id="person-{{person.id}}">
+<div class="perm-head"><div><h2>{{person.name}}</h2><small class="muted">{{person.email}}{% if not person.active %} · <span class="badge warning">Deactivated</span>{% endif %}</small></div>
+<span class="badge {{'soft' if person.permissions is none else 'perm-custom'}}">{{'Standard staff access' if person.permissions is none else 'Custom access'}}</span></div>
+<form method="post" action="{{url_for('access.save',ident=person.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}">
+<div class="perm-grid">{% for title,keys in groups %}<fieldset><legend>{{title}}</legend>
+{% for key in keys %}{% set label,help,on=permissions[key] %}<label class="check perm-check"><input type="checkbox" name="permission" value="{{key}}" {{'checked' if key in has}}><span><strong>{{label}}</strong><small>{{help}}{% if on %} On by default.{% endif %}</small></span></label>{% endfor %}
+</fieldset>{% endfor %}</div>
+<div class="button-row perm-actions"><button class="btn btn-primary">Save {{person.name.split(' ')[0]}}'s access</button>
+{% if person.permissions is not none %}<button class="btn btn-outline-secondary" name="reset" value="standard">Back to standard access</button>{% endif %}</div>
+</form>
+{% set h=history.get(person.id) %}{% if h %}<p class="small muted mb-0 mt-2">Last changed by {{h.by}}, {{h.op.created_at|localtime}}{% if h.on %} · turned on {{h.on}}{% endif %}{% if h.off %} · turned off {{h.off}}{% endif %}.</p>{% endif %}
+</section>
+{% else %}<section class="panel"><p class="muted mb-0">No staff accounts yet. Add one on <a href="{{url_for('catalog.manage',entity='staff')}}">Team access</a>, then choose what they can see here.</p></section>{% endfor %}
+{% endblock %}

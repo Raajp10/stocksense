@@ -60,28 +60,31 @@ def report(store_id, start=None, end=None):
     # Needs attention: out of stock, at/below threshold, or projected to run out within its supplier cover.
     attention = sorted((r for r in recs if r["stock"] == 0 or r["low"] or r["risk"]),
                        key=lambda r: (r["days_remaining"] if r["days_remaining"] is not None else (0 if r["stock"] == 0 else 999), r["product"].name))
-    money = money_insights(sales, by_id, recs)
+    from .revenue import totals
+    takings = totals(store_id, lo, hi)  # net of discounts and refunds; the definition shared with Sales history and CSVs
+    money = money_insights(sales, by_id, recs, refunds_cents=takings["refunds"])
     return dict(money=money, start=start, end=end, range_label=range_label(start, end), quick_ranges=[(label, (today-timedelta(days=n)).isoformat(), today.isoformat()) for label, n in (("Last 7 days", 6), ("Last 30 days", 29), ("Last 90 days", 89))], timezone=store.timezone, sales=sales, products=by_id,
         waste=waste, waste_units=sum(w[1] for w in waste), waste_cost=sum(w[2] for w in waste), attention=attention,
-        revenue=sum(s.quantity*s.price_cents for s in sales), units=sum(s.quantity for s in sales),
+        revenue=takings["net"], takings=takings, units=sum(s.quantity for s in sales),
         stock_value=sum(quantity(store_id,p.id)*p.cost_cents for p in products),
         low_count=sum(r["low"] for r in recs), risk_count=sum(r["risk"] for r in recs),
         fastest=ranked[:5], slowest=sorted(active_ranked,key=lambda t:(t[1],t[0].name))[:5],
         chart={"labels":list(daily), "values":list(daily.values())}, activity=activity)
 
 
-def money_insights(sales, products, recs, cover_days=30):
+def money_insights(sales, products, recs, cover_days=30, refunds_cents=0):
     """The owner's money questions: what did I make, where is cash stuck, what will I lose by running out.
 
-    - gross profit = sum of qty × (sale price − today's catalog cost) for the selected dates
+    - gross profit = revenue (sales − discounts − refunds) − qty sold × today's catalog cost, for the selected dates
     - tied up: units beyond `cover_days` of expected sales (all of it if nothing sold in 14 days), at cost
     - at risk: units short before a delivery ordered today could arrive (lead time), at selling price
     """
-    revenue = sum(s.quantity * s.price_cents for s in sales)
+    from .revenue import sale_amount
+    revenue = sum(sale_amount(s) for s in sales) - refunds_cents
     cost = sum(s.quantity * products[s.product_id].cost_cents for s in sales)
     profit = {}
     for s in sales:
-        profit[s.product_id] = profit.get(s.product_id, 0) + s.quantity * (s.price_cents - products[s.product_id].cost_cents)
+        profit[s.product_id] = profit.get(s.product_id, 0) + sale_amount(s) - s.quantity * products[s.product_id].cost_cents
     earners = sorted(((products[pid], cents) for pid, cents in profit.items()), key=lambda t: (-t[1], t[0].name))
     tied, at_risk = [], []
     for r in recs:

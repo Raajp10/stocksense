@@ -159,6 +159,10 @@ def recommendations(store_id, today=None):
         lo, _ = utc_bounds(effective_start, today, zone)
         sold = db.session.scalar(select(func.coalesce(func.sum(Sale.quantity), 0)).where(
             Sale.store_id == store_id, Sale.product_id == p.id, Sale.effective_at >= lo, Sale.effective_at < end_utc))
+        # Stock used in the store (cups, beans) is demand too, even though it is not a sale.
+        sold += db.session.scalar(select(func.coalesce(func.sum(-StockMovement.delta), 0)).where(
+            StockMovement.store_id == store_id, StockMovement.product_id == p.id, StockMovement.kind == "use",
+            StockMovement.created_at >= lo, StockMovement.created_at < end_utc))
         held = balances.get(p.id, {})
         total = quantity(store_id, p.id)
         available = sum(q for lid, q in held.items() if lid in usable)

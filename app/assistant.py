@@ -1,7 +1,8 @@
-"""Ask StockSense page (owner-only): /ask form that sends questions to services/ask.py."""
+"""Ask StockSense page (owners, and staff with the Ask permission): /ask form that sends questions to services/ask.py."""
 from flask import Blueprint,render_template,request,session,current_app
 from flask_login import current_user
-from .routes import owner_required,fail
+from .routes import fail
+from .services.access import permission_required
 from .services.ask import answer,EXAMPLES
 from .services.common import DomainError
 
@@ -9,7 +10,7 @@ assistant=Blueprint('assistant',__name__)
 
 
 @assistant.route('/ask',methods=['GET','POST'])
-@owner_required
+@permission_required('ask')
 def ask():
     """Show the Ask page; on POST answer the question (or clear the conversation). Only the last query plan is kept in the session."""
     result=None;question=''

@@ -10,7 +10,7 @@ import re
 from sqlalchemy import select, update, func
 from ..extensions import db
 from ..models import (Product, Location, StockBalance, Operation, StockMovement,
-    Sale, StockTransfer, StockCountRequest, PurchaseOrder, PurchaseOrderItem, now)
+    Sale, SaleRefund, StockTransfer, StockCountRequest, PurchaseOrder, PurchaseOrderItem, now)
 from .common import DomainError, scoped, lock_store, whole
 
 WASTE_REASONS = ("expired", "damaged", "spoiled", "other")
@@ -59,7 +59,7 @@ def move(actor, op, product, location_id, delta, reason, kind=None):
 def execute(actor, kind, payload, token):
     """One transaction for authorization, idempotency, balances, ledger and receipt.
 
-    kind: sale | receipt | transfer | opening | order_receipt | document_receipt |
+    kind: sale | use | refund | receipt | transfer | opening | waste | order_receipt | document_receipt |
     document_reversal | count_session | adjustment | write_off.
     `token` is a one-time id from the form: resending the same form returns the
     first result instead of recording the sale twice.
@@ -86,8 +86,11 @@ def execute(actor, kind, payload, token):
         db.session.flush()
         result = {"operation_id": op.id}
         # Single-product actions.
-        if kind in ("sale", "receipt", "transfer", "opening", "waste"):
+        if kind in ("sale", "use", "receipt", "transfer", "opening", "waste"):
             product = scoped(Product, whole(payload["product_id"], 1), actor.store_id, active=True)
+            if kind == "sale" and product.usage == "used":
+                raise DomainError(f"{product.name} is marked as used in the store, not sold, so it can't be recorded as a sale "
+                                  "(that would count it as revenue). Record it as Used in store instead.")
             if kind == "sale" and product.price_cents <= 0:
                 raise DomainError("Ask the owner to set a selling price for this new item before recording sales.")
             qty = whole(payload["quantity"], 1)
@@ -96,6 +99,9 @@ def execute(actor, kind, payload, token):
             if kind == "receipt" and not reason:
                 raise DomainError("Enter the supplier/delivery reference.")
             if kind == "sale":
+                discount = whole(payload.get("discount_cents") or 0)
+                if discount > qty * product.price_cents:
+                    raise DomainError("The discount can't be more than the sale total.")
                 place = scoped(Location, source, actor.store_id)
                 if place.status == "unavailable":
                     raise DomainError(f"{place.code} is marked unavailable, so sales can't come from it. "
@@ -114,6 +120,10 @@ def execute(actor, kind, payload, token):
                 move(actor, op, product, dest, qty, reason or "Internal transfer")
                 db.session.add(StockTransfer(store_id=actor.store_id, product_id=product.id,
                     source_id=source, destination_id=dest, quantity=qty, operation_id=op.id))
+            elif kind == "use":
+                # Used in the store (cups, beans, syrups): stock goes down and counts as demand, but it is not revenue.
+                move(actor, op, product, source, -qty, ("Used in store: " + reason if reason else "Used in store")[:250])
+                result["use_cost_cents"] = qty * product.cost_cents
             elif kind == "waste":
                 # Thrown-away stock leaves the shelf but is NOT a sale, so it never inflates reorder demand.
                 move(actor, op, product, source, -qty, f"Waste: {reason}")
@@ -125,9 +135,40 @@ def execute(actor, kind, payload, token):
                     result["source"] = "scan" if payload.get("source") == "scan" else "manual"
                     db.session.add(Sale(store_id=actor.store_id, product_id=product.id,
                         location_id=source, quantity=qty, price_cents=product.price_cents,
+                        discount_cents=discount, source=result["source"],
                         actor_id=actor.id, operation_id=op.id))
             db.session.flush()
             result.update(product_id=product.id, total=quantity(actor.store_id, product.id))
+        # Refund (part of) a recorded sale: money back lowers revenue today; returned items can go back on a shelf.
+        elif kind == "refund":
+            from .access import can
+            if not can(actor, "refunds"):
+                raise DomainError("Your account can't record refunds. Ask the store owner.")
+            from .revenue import refunded, sale_amount
+            sale = scoped(Sale, whole(payload["sale_id"], 1), actor.store_id)
+            product = scoped(Product, sale.product_id, actor.store_id)
+            qty = whole(payload["quantity"], 1)
+            done_units, done_cents = refunded([sale.id]).get(sale.id, (0, 0))
+            if qty > sale.quantity - done_units:
+                raise DomainError(f"Only {sale.quantity - done_units} {product.unit} of this sale can still be refunded.")
+            left = sale_amount(sale) - done_cents
+            amount = whole(payload["amount_cents"]) if payload.get("amount_cents") not in (None, "") else None
+            if amount is None:  # the same share of what the customer actually paid
+                amount = min(left, round(sale_amount(sale) * qty / sale.quantity))
+            if amount > left:
+                raise DomainError(f"Only ${left / 100:,.2f} of this sale is left to refund.")
+            reason = str(payload.get("reason", "")).strip()[:250]
+            if not reason:
+                raise DomainError("Say why the money is being given back.")
+            restock = bool(payload.get("restock"))
+            place = None
+            if restock:
+                place = scoped(Location, whole(payload["location_id"], 1), actor.store_id, active=True)
+                move(actor, op, product, place.id, qty, f"Refund of sale #{sale.id}: returned to stock", "refund")
+            db.session.add(SaleRefund(store_id=actor.store_id, sale_id=sale.id, product_id=product.id, quantity=qty,
+                amount_cents=amount, restocked=restock, location_id=place.id if place else None, reason=reason,
+                actor_id=actor.id, operation_id=op.id))
+            result.update(sale_id=sale.id, product_id=product.id, refunded_cents=amount, quantity=qty, restocked=restock)
         # Receive an approved purchase order: everything still outstanding, or payload["lines"] =
         # {item id: units arriving now} for a partial delivery. Stock changes once per operation token, and a
         # line can never receive more than is still outstanding. The order closes when nothing is left.

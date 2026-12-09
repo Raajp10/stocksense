@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select,func
 from flask import current_app
 from ..extensions import db
-from ..models import Store,Product,Supplier,Location,StockBalance,Sale,PurchaseOrder,DocumentImport,CountSession,StockMovement,User
+from ..models import Store,Product,Supplier,Location,StockBalance,PurchaseOrder,DocumentImport,CountSession,StockMovement,User
 from .common import DomainError
 from .reorder import recommendations,utc_bounds
 from .ask_provider import grounded_selection,ProviderError
@@ -82,7 +82,8 @@ def collect(actor,question,context=None,prepared=None):
     balances=db.session.execute(select(StockBalance.product_id,StockBalance.quantity,Location.code,Location.name).join(Location,(Location.id==StockBalance.location_id)&(Location.store_id==StockBalance.store_id)).where(StockBalance.store_id==actor.store_id,StockBalance.product_id.in_(pids))).all()
     by_product={}
     for pid,qty,code,name in balances: by_product.setdefault(pid,[]).append((qty,code,name))
-    sales={pid:(int(qty),int(revenue)) for pid,qty,revenue in db.session.execute(select(Sale.product_id,func.sum(Sale.quantity),func.sum(Sale.quantity*Sale.price_cents)).where(Sale.store_id==actor.store_id,Sale.effective_at>=lo,Sale.effective_at<hi).group_by(Sale.product_id)).all()}
+    from .revenue import by_product as takings
+    sales={pid:(t['units'],t['net']) for pid,t in takings(actor.store_id,lo,hi).items()}  # net of discounts and refunds
     recs={r['product'].id:r for r in recommendations(actor.store_id,today)}
     wasted={pid:int(qty) for pid,qty in db.session.execute(select(StockMovement.product_id,func.sum(-StockMovement.delta)).where(StockMovement.store_id==actor.store_id,StockMovement.kind=='waste',StockMovement.created_at>=lo,StockMovement.created_at<hi).group_by(StockMovement.product_id)).all()}
     stock_value=sum(sum(row[0] for row in by_product.get(p.id,[]))*p.cost_cents for p in products)
@@ -154,7 +155,19 @@ def collect(actor,question,context=None,prepared=None):
         add(f'M{m.id}',name+' movement history activity',f'/products/{m.product_id}',f'Stock movement #{m.id}: {name}, location {code}, quantity change {m.delta:+d}, action {m.kind}, recorded by {person} at {m.created_at} UTC. Recorded reason: {m.reason}.')
     for i,(title,url,texts) in enumerate(GUIDES):
         for j,text in enumerate(texts): add(f'G{i}.{j}',title,url,text)
-    return facts,plan,store
+    return [f for f in facts if visible(actor,f)],plan,store
+
+
+def visible(actor,fact):
+    """Staff only get evidence they may see on the pages themselves (Settings → Staff permissions); owners get all."""
+    from .access import can
+    ident,text=fact['id'],fact['text']
+    if not can(actor,'see_money') and '$' in text: return False
+    if not can(actor,'sales') and (ident.endswith('.sales') or ident in ('T.overview','T.rank') or re.search(r'\b(sold|revenue)\b',text)): return False
+    if not can(actor,'suppliers') and ident.endswith('.contact'): return False
+    if not can(actor,'purchasing') and (re.fullmatch(r'O\d+',ident) or ident.endswith('.reorder')): return False
+    if not can(actor,'receive') and re.fullmatch(r'D\d+',ident): return False
+    return True
 
 
 def verify_selection(raw,evidence):
@@ -171,8 +184,19 @@ def verify_selection(raw,evidence):
 def answer_from_records(actor,question,context=None,prepared=None,select_model=True):
     """Retrieve, select evidence, verify citations, then render the original fact text."""
     from .ask import validate_plan
-    if not actor.active or actor.role!='owner': raise DomainError('Ask StockSense is available to store owners.')
+    from .access import can
+    if not actor.active or not can(actor,'ask'): raise DomainError('Your account does not include Ask StockSense. Ask the store owner.')
     if not isinstance(question,str) or not 1<=len(question.strip())<=500: raise DomainError('Ask a question using 1–500 characters.')
+    hidden=None  # say plainly when the answer needs something this account can't see
+    if not can(actor,'suppliers') and re.search(r'\b(e-?mail|phone|contact|address|call)\b',question,re.I) and re.search(r'supplier|dairy|supplies|pantry|vendor',question,re.I):
+        hidden='Supplier contact details are not included in your account'
+    elif not can(actor,'see_money') and re.search(r'\b(cost|costs|profit|margin|revenue|money|worth|value|spend|spent|takings|earn\w*)\b',question,re.I):
+        hidden='Costs and money figures are not included in your account'
+    if hidden:
+        store=db.session.get(Store,actor.store_id)
+        return dict(title=hidden,summary='Ask the store owner to turn this on for you in Staff permissions.'+(' Selling prices are shown on each product.' if can(actor,'see_prices') else ''),
+                    headers=[],rows=[],notes=[],links=[],sources=[],claims=[],engine='StockSense',fallback='',total=0,context={},
+                    checked=datetime.now(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M'),timezone=store.timezone)
     previous=context.get('rag_question','') if context else ''
     followup=bool(re.search(r'^(and|what about|how about)|\b(it|that|those|them)\b',question,re.I))
     search=(prepared.get('retrieval_query') or question) if prepared is not None else (question+' '+previous if followup else question)

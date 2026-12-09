@@ -72,7 +72,7 @@ def test_history_future_and_staff_rejected(app,owner):
     with pytest.raises(DomainError,match='future'):
         answer(owner,'show low stock 2099-01-01')
     staff=db.session.scalar(select(User).where(User.role=='staff'))
-    with pytest.raises(DomainError,match='owners'):
+    with pytest.raises(DomainError,match='Ask StockSense'):
         answer_history(staff,'stock history')
 
 

@@ -59,6 +59,10 @@ def sales_pattern(daily, today, seed_value):
     return plan
 
 
+USED = (3, 4, 5, 8, 11)        # 12 oz cups, 12 oz lids, paper napkins, cocoa powder, sugar sachets
+BOTH = (0, 1, 2, 6, 7, 9, 10)  # milks, coffee beans, tea and syrups: sold at the counter and used for drinks
+
+
 def seed(app, reference=None):
     """Create the fictional demo store, users (passwords from .env), suppliers, locations, products, sales and orders. Refuses to overwrite."""
     # Demo passwords come from .env; nothing secret is stored in the repository.
@@ -101,7 +105,9 @@ def seed(app, reference=None):
             category='Dairy alternatives' if i<3 else 'Supplies' if i<6 else 'Pantry',
             unit='carton' if i<3 else 'unit',cost_cents=350 if i==0 else 80+(i*37)%600,
             price_cents=550 if i==0 else 150+(i*53)%1000,reorder_level=5 if i==0 else 10,
-            created_at=created,barcode=barcodes[i],image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name,'OAT-001' if i==0 else f'SKU-{i+1:03}'))
+            created_at=created,barcode=barcodes[i],image_key=fixture_photo(app.config['UPLOAD_DIR'],i,name,'OAT-001' if i==0 else f'SKU-{i+1:03}'),
+            # Cups, lids, napkins, cocoa and sugar sachets are used to make drinks, never sold: recorded as "used in store".
+            usage='used' if i in USED else 'both' if i in BOTH else 'sold')
         db.session.add(p);products.append(p)
     db.session.commit()
     for i,p in enumerate(products):
@@ -127,9 +133,15 @@ def seed(app, reference=None):
             if daily:
                 for day in range(30,0,-1):
                     if not plan[30-day]: continue
+                    lo,_=utc_bounds(today-timedelta(days=day),today,store.timezone)
+                    if i in USED:  # used in the store: stock goes down, no sale and no revenue
+                        result=execute(owner,'use',dict(product_id=p.id,location_id=shelf.id,quantity=plan[30-day],reason='Drinks made'),f'seed_use_{i:03}_{day:021}')
+                        for movement in db.session.scalars(select(StockMovement).where(StockMovement.operation_id==result['operation_id'])):
+                            movement.created_at=lo+timedelta(hours=12+i%5)
+                        db.session.commit()
+                        continue
                     result=execute(owner,'sale',dict(product_id=p.id,location_id=shelf.id,quantity=plan[30-day]),f'seed_sale_{i:03}_{day:020}')
                     sale=db.session.scalar(select(Sale).where(Sale.operation_id==result['operation_id']))
-                    lo,_=utc_bounds(today-timedelta(days=day),today,store.timezone)
                     sale.effective_at=lo+timedelta(hours=12+i%5)
                     db.session.commit()
     # A little recorded waste (perishables), back-dated into the last week, so the waste panel has history.
@@ -183,3 +195,11 @@ def register_commands(app):
         if problems:
             raise click.ClickException(str(problems))
         click.echo('All location balances reconcile with the stock movement ledger.')
+
+    @app.cli.command('encrypt-data')
+    def encrypt_data():
+        """CLI: flask encrypt-data - encrypt plain supplier contacts and bill text; re-encrypt with the newest key after a rotation."""
+        from .crypto import encrypt_existing
+        with db.engine.begin() as connection:
+            changed=encrypt_existing(connection)
+        click.echo(f'Encrypted {changed} stored values with the current DATA_ENCRYPTION_KEY.')

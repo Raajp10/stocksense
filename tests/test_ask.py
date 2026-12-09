@@ -22,9 +22,9 @@ def sale_operation(store_id=1,actor_id=1):
 def test_owner_ask_has_real_stock_and_locations_without_writes(app,owner):
     before=db.session.scalar(select(func.count()).select_from(StockMovement))
     response=answer(owner,'How many Oat milk do I have in stock?')
-    assert response['rows'][0][3]=='8 unit'
+    assert response['rows'][0][3]=='8 units'
     response=answer(owner,'Where is Oat milk stored?')
-    assert [(r[1],r[3]) for r in response['rows']]==[('A-02',3),('B-04',5)]
+    assert [(r[1],r[3]) for r in response['rows']]==[('A-02','3 units'),('B-04','5 units')]
     assert db.session.scalar(select(func.count()).select_from(StockMovement))==before
     assert quantity(1,1)==8 and db.session.scalar(select(func.count()).select_from(Operation))==2
 
@@ -35,8 +35,8 @@ def test_reorder_explanation_matches_14_day_formula(app,owner):
     stamp,_=utc_bounds(today-timedelta(days=1),today,'America/Chicago')
     db.session.add(Sale(store_id=1,product_id=1,location_id=1,quantity=84,price_cents=550,actor_id=owner.id,operation_id=sale_operation(),effective_at=stamp));db.session.commit()
     response=answer(owner,'Why should I reorder Oat milk?')
-    assert response['rows'][0][2]=='6.00'
-    assert response['rows'][0][5]=='22'
+    assert response['rows'][0][2]=='6.0'
+    assert response['rows'][0][5]=='22 units'
     assert 'max(0, 30 − 8 on hand − 0 approved incoming) = 22' in response['notes'][0]
     assert answer(owner,'What will run out in the next 7 days?')['total']==1
     assert answer(owner,'Show low stock')['total']==0
@@ -52,8 +52,9 @@ def test_sales_last_month_uses_store_calendar_and_historical_price(app,owner):
         Sale(store_id=2,product_id=2,location_id=3,quantity=100,price_cents=900,actor_id=3,operation_id=sale_operation(2,3),effective_at=lo)])
     db.session.commit()
     response=answer(owner,'What were my top 5 sellers last month?')
-    assert response['rows']==[['Oat milk','OAT-001','3','$15.00']]
-    assert start.isoformat() in response['notes'][0] and end.isoformat() in response['notes'][0]
+    assert response['rows']==[['Oat milk','OAT-001','3 units','$15.00']]
+    from app.services.ask import period_label
+    assert period_label(start,end) in response['notes'][0] and 'America/Chicago' in response['notes'][0]
     follow=answer(owner,'And today?',response['context'])
     assert follow['context']['tool']=='top_sellers' and follow['context']['period']=='today'
     assert '99' not in json.dumps(response)
@@ -82,7 +83,7 @@ def test_malicious_model_calls_rejected_and_safe_fallback_used(app,owner,monkeyp
     monkeypatch.setattr('app.services.ask.model_plan',lambda *args:(plan,'AI'))
     response=answer(owner,'Show stock')
     assert response['engine']=='Built-in interpreter' and response['fallback']
-    assert len(response['rows'])==1 and response['rows'][0][3]=='8 unit'
+    assert len(response['rows'])==1 and response['rows'][0][3]=='8 units'
 
 
 def test_provider_outage_keeps_ordinary_queries_working(app,owner,monkeypatch):
@@ -172,12 +173,12 @@ def test_bottom_five_last_month_overrides_wrong_model_ranking(app,owner,monkeypa
         if units: db.session.add(Sale(store_id=1,product_id=p.id,location_id=1,quantity=units,price_cents=200,actor_id=1,operation_id=sale_operation(),effective_at=stamp))
     db.session.commit()
     result=answer(owner,'bottom 5 sellers for last month')
-    assert result['title']=='Slowest sellers'
-    assert [int(r[2]) for r in result['rows']]==[0,1,2,3,4]
+    assert result['title'].startswith('Slowest sellers')
+    assert [int(r[2].split()[0]) for r in result['rows']]==[0,1,2,3,4]
     assert result['context']['limit']==5 and result['context']['period']=='last_month'
     assert 'lowest first' in result['summary']
     top=answer(owner,'top 3 sellers for last month')
-    assert [int(r[2]) for r in top['rows']]==[20,10,4]
+    assert [int(r[2].split()[0]) for r in top['rows']]==[20,10,4]
 
 
 @pytest.mark.parametrize('question,tool,start,end', [
@@ -213,7 +214,7 @@ def test_month_with_no_sales_explains_recorded_dates(app, owner):
     assert result['title'].startswith('Sales · February') and 'No sales are recorded for February' in result['summary']
     assert 'recorded sales run from' in result['summary']
     recent = answer(owner, 'sales last 7 days')
-    assert recent['rows'][0][:3] == ['Oat milk', 'OAT-001', '4'] and '$22.00' in recent['summary']
+    assert recent['rows'][0][:3] == ['Oat milk', 'OAT-001', '4 units'] and '$22.00' in recent['summary']
 
 
 def test_gemini_selects_cited_facts_from_retrieved_records(app,owner,monkeypatch):

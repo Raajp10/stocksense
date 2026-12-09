@@ -30,7 +30,7 @@
 <tbody>{% for r in result.rows %}<tr class="{{'table-danger' if r.errors else ''}}">
 <td>{{r.row}}</td><td>{% if r.errors %}<span class="badge text-bg-danger">Fix</span>{% elif r.action=='create' %}<span class="badge text-bg-success">New</span>{% else %}<span class="badge text-bg-secondary">Update</span>{% endif %}</td>
 <td>{{r.name}}</td><td>{{r.sku or 'auto'}}</td><td>{{r.category or '—'}} / {{r.unit or '—'}}</td>
-<td>{{(r.cost_cents|money) if r.cost_cents is not none else '—'}}</td><td>{{(r.price_cents|money) if r.price_cents is not none else '—'}}</td>
+<td>{{(r.cost_cents|money) if r.cost_cents is not none else '—'}}</td><td>{{(r.price_cents|price) if r.price_cents is not none else '—'}}</td>
 <td>{{r.reorder_level if r.reorder_level is not none else '—'}}</td><td>{{r.supplier or 'default'}}</td>
 <td>{{r.opening ~ ' at ' ~ r.location if r.opening else '—'}}</td>
 <td class="small">{% for e in r.errors %}<div class="text-danger">{{e}}</div>{% endfor %}{% for n in r.notes %}<div class="muted">{{n}}</div>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>

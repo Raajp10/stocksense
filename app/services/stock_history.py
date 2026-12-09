@@ -11,8 +11,9 @@ from .reorder import utc_bounds
 def answer_history(actor, question, context=None,prepared=None):
     from .ask import local_plan, date_range
     from .common import DomainError
-    if not actor.active or actor.role!='owner':
-        raise DomainError('Ask StockSense is available to store owners.')
+    from .access import can
+    if not actor.active or not can(actor,'ask'):
+        raise DomainError('Your account does not include Ask StockSense. Ask the store owner.')
     store=db.session.get(Store,actor.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     plan=dict(prepared) if prepared is not None else local_plan(question,context,today)

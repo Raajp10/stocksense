@@ -10,8 +10,13 @@ from .inventory import quantity, execute
 from .locations import room_problem, storage_problem
 from .scan import code_matches
 
-ACTIONS = {'sale': ('Sell', 'Confirm sale'), 'receipt': ('Receive', 'Confirm receipt'),
+ACTIONS = {'sale': ('Sell', 'Confirm sale'), 'use': ('Used in store', 'Confirm stock used'), 'receipt': ('Receive', 'Confirm receipt'),
            'transfer': ('Move', 'Confirm stock moved'), 'waste': ('Waste', 'Confirm waste')}
+
+
+def actions_for(product):
+    """Sell only what is sold to customers; 'Used in store' only for supplies and ingredients."""
+    return {k: v for k, v in ACTIONS.items() if not (k == 'sale' and product.usage == 'used') and not (k == 'use' and product.usage == 'sold')}
 
 
 def identify(store_id, code):
@@ -63,11 +68,13 @@ def read_review(actor, signed, max_age=1800):
 
 def _validate(actor, kind, payload):
     if kind not in ACTIONS:
-        raise DomainError('Choose Sell, Receive, Move or Waste.')
+        raise DomainError('Choose Sell, Used in store, Receive, Move or Waste.')
     p = scoped(Product, payload['product_id'], actor.store_id, True)
     loc = scoped(Location, payload['location_id'], actor.store_id, True)
     qty = whole(payload['quantity'], 1)
     current = quantity(actor.store_id, p.id, loc.id)
+    if kind == 'sale' and p.usage == 'used':
+        raise DomainError(f'{p.name} is used in the store, not sold. Choose “Used in store” so it is not counted as revenue.')
     if kind == 'sale':
         if loc.status != 'active':
             raise DomainError(f'{loc.code} is unavailable for sales. Choose an active location.')
@@ -76,7 +83,7 @@ def _validate(actor, kind, payload):
         unsuitable = storage_problem(p, loc)
         if unsuitable:
             raise DomainError(unsuitable + ' Check the stock before selling it.')
-    if kind in ('sale', 'transfer', 'waste') and qty > current:
+    if kind in ('sale', 'use', 'transfer', 'waste') and qty > current:
         raise DomainError(f'Only {current} {p.unit} available at {loc.code}. Lower the quantity or choose another location.')
     dest = None
     if kind in ('receipt', 'transfer'):
@@ -113,6 +120,16 @@ def build_review(actor, kind, form):
     p, loc, dest = _validate(actor, kind, values)
     if kind == 'sale':
         values['source'] = 'scan'  # Sales history shows where each sale came from
+        discount = str(form.get('discount', '')).strip().replace('$', '')
+        if discount:
+            try:
+                cents = round(float(discount) * 100)
+            except ValueError:
+                raise DomainError('Enter the discount as an amount, for example 1.50.') from None
+            if cents < 0 or cents > values['quantity'] * p.price_cents:
+                raise DomainError("The discount can't be negative or more than the sale total.")
+            if cents:
+                values['discount_cents'] = cents
     changes, expected = [], {}
     for place, delta in [(loc, -values['quantity'] if kind != 'receipt' else values['quantity'])] + (
             [(dest, values['quantity'])] if kind == 'transfer' else []):
@@ -125,7 +142,7 @@ def build_review(actor, kind, form):
     review = dict(actor_id=actor.id, store_id=actor.store_id, kind=kind, payload=values, expected=expected,
                   price=p.price_cents, cost=p.cost_cents if actor.role == 'owner' else None, unit=p.unit, token=uuid4().hex,
                   changes=changes, total=total, after_total=total if kind == 'transfer' else total + (values['quantity'] if kind == 'receipt' else -values['quantity']),
-                  form={k: str(form.get(k, '')) for k in ('product_id', 'quantity', 'location_id', 'destination_id', 'reason', 'waste_reason')})
+                  form={k: str(form.get(k, '')) for k in ('product_id', 'quantity', 'location_id', 'destination_id', 'reason', 'waste_reason', 'discount')})
     return review, _serializer().dumps(review)
 
 

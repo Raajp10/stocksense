@@ -51,6 +51,8 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `purchasing.py` | Purchase order pages: list (search, supplier, status and inclusive date filters remembered for “← Purchase orders”), new manual order, order detail (edit, review & approve with a signed review, mark ordered, revise, cancel, receive accepted quantities, duplicate) | `/orders`, `/orders/new`, `/orders/<id>` |
 | `catalog_import.py` | Import products from Excel/CSV: upload, preview, confirm, template download | `/products/import` |
 | `sales_import.py` | Sales history routes (page, View all, CSV) and till-report import: upload, preview (receipt duplicates, overlaps), record | `/sales`, `/sales/all`, `/sales/export.csv`, `/sales/import` |
+| `permissions.py` | Settings → Permissions: the owner chooses each staff member's access; every change is logged | `/settings/staff-permissions` |
+| `crypto.py` | Encryption at rest for supplier contacts and bill text (Fernet; key from `DATA_ENCRYPTION_KEY` or `instance/data-encryption.key`); `flask encrypt-data` | — |
 | `assistant.py` | Ask StockSense page (owner only) | `/ask` |
 | `seed_images/` | Product photos used by the demo seed (`<SKU>.jpg`) | |
 | `cli.py` | `flask seed-demo` (demo café) and `flask reconcile` (balances = ledger) | |
@@ -71,6 +73,8 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `order_list.py` | Purchase order list rules: filters, sorting (most recent activity by default), Overdue only when a confirmed date passed with units outstanding, Incomplete estimate when a cost is missing, the next action per status and role |
 | `order_activity.py` | Order version check (stale edits refused), activity log entries, estimates |
 | `suppliers.py` (services) | Supplier form validation (name required, email format, 0–365 days; blank lead/safety = store default 3/2), likely-duplicate names (warned, never merged), the activity log, what archiving affects |
+| `access.py` | Staff permissions: the keys (selling prices, costs/revenue, sales, imports, refunds, purchasing, receiving, supplier contacts, Ask), defaults, `can()` and `permission_required` |
+| `revenue.py` | **The revenue definition**: sales × saved price − discounts − refunds given in the dates (before tax), used by Sales history, Overview, CSVs and Ask |
 | `sales_history.py` | One filter set (dates, search, source, product, sort) drives the cards, by-product breakdown, rows and CSV; no total across mixed units; revenue = quantity × saved sale price, before tax |
 | `sales_import.py` (services) | Till report parsing; receipt-number tokens so a re-import skips recorded receipts; whole-file duplicate refusal; same-day overlap needs confirmation |
 | `reporting.py` | Dashboard numbers, chart data, **needs-attention** list and **waste** totals |

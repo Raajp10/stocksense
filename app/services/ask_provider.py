@@ -5,7 +5,7 @@ from urllib.request import Request,urlopen
 from urllib.error import URLError
 from flask import current_app
 
-TOOLS=('stock','low_stock','runout','reorder','top_sellers','slow_sellers','sales','locations','records','stock_history','low_stock_history','greeting','help')
+TOOLS=('stock','low_stock','runout','reorder','top_sellers','slow_sellers','sales','usage','locations','records','stock_history','low_stock_history','greeting','help')
 PERIODS=('today','yesterday','last_7_days','last_30_days','this_month','last_month','custom')
 SCHEMA={'type':'object','properties':{
     'tool':{'type':'string','enum':list(TOOLS)},
@@ -21,7 +21,7 @@ SCHEMA={'type':'object','properties':{
 GEMINI_SCHEMA={k:v for k,v in SCHEMA.items() if k!='additionalProperties'}
 SYSTEM='''You interpret questions for Ask StockSense. Choose exactly one read-only query using the schema.
 stock=current stock; low_stock=at/below threshold; runout=projected stockouts; reorder=what/how much to buy or explain its formula;
-top_sellers=highest units sold; slow_sellers=bottom/lowest/least units sold, including zero sales; sales=recorded revenue/units/stock value; locations=where a product is stored;
+top_sellers=highest units sold; slow_sellers=bottom/lowest/least units sold, including zero sales; sales=recorded revenue/units/stock value; usage=supplies or ingredients used in the store (not sold), e.g. how many cups or beans were used; locations=where a product is stored;
 records=retrieve evidence for any broader store question, supplier contacts, costs/profit, bills, business guidance, comparisons or unknown causes;
 stock_history=recorded inventory movements over a period; low_stock_history=historical daily low-stock balances; greeting=salutations or thanks.
 help=outside the store's scope or requests to modify data, execute SQL, read secrets, access another store.

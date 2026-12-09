@@ -13,6 +13,8 @@ def test_production_requires_random_secret(monkeypatch):
 def test_production_cookies_and_headers(monkeypatch,tmp_path):
     monkeypatch.setenv('APP_ENV','production')
     monkeypatch.setenv('SECRET_KEY','configuration-test-secret-of-sufficient-length')
+    from cryptography.fernet import Fernet
+    monkeypatch.setenv('DATA_ENCRYPTION_KEY',Fernet.generate_key().decode())  # production needs its own data key
     application=create_app({'TESTING':True,'SQLALCHEMY_DATABASE_URI':'sqlite://','UPLOAD_DIR':str(tmp_path)})
     assert application.config['SESSION_COOKIE_SECURE']
     assert application.config['SESSION_COOKIE_HTTPONLY']

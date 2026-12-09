@@ -10,6 +10,7 @@ from uuid import uuid4
 from flask import (make_response, Blueprint, render_template, request, redirect, url_for, flash, abort,
                    send_file, send_from_directory, current_app, jsonify)
 from flask_login import login_user, logout_user, login_required, current_user
+from .services.access import permission_required
 from werkzeug.security import check_password_hash, generate_password_hash
 from sqlalchemy import select, or_, func
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -231,6 +232,7 @@ def product_edit(ident=None):
                 unit=unit, cost_cents=cents("cost"), price_cents=cents("price"),
                 reorder_level=whole(request.form.get("reorder_level")), supplier_id=supplier_id,
                 storage=request.form.get("storage") if request.form.get("storage") in ("ambient", "chilled", "frozen") else None,
+                usage=request.form.get("usage") if request.form.get("usage") in ("sold", "used", "both") else "sold",
                 pack_size=_optional_whole("pack_size", 1, 10_000), min_order_qty=_optional_whole("min_order_qty", 1, 100_000),
                 shelf_life_days=_optional_whole("shelf_life_days", 1, 3_650))
             photo = request.files.get("photo")
@@ -1175,7 +1177,7 @@ def _reorder_scope():
 
 
 @orders.route("/reorder",methods=["GET","POST"])
-@login_required
+@permission_required("purchasing")
 def reorder():
     """Reorder assistant: what to order, why, and the estimated cost. Opens on what needs ordering, most urgent first."""
     if request.method=="POST":
@@ -1235,7 +1237,7 @@ def reorder_review():
 
 
 @orders.get("/orders")
-@login_required
+@permission_required("purchasing")
 def order_list():
     from .purchasing import list_page
     return list_page()
@@ -1253,14 +1255,14 @@ def _delivery_date(text):
 
 
 @orders.route("/orders/<int:ident>",methods=["GET","POST"])
-@login_required
+@permission_required("purchasing")
 def order_detail(ident):
     from .purchasing import detail_page
     return detail_page(ident)
 
 
 @orders.post("/orders/<int:ident>/check-line")
-@login_required
+@permission_required("purchasing")
 def check_line(ident):
     """Check one line of an order during receiving."""
     order=find(PurchaseOrder,ident)
@@ -1332,8 +1334,17 @@ def export(kind):
             data=report(sid(),request.args.get("start"),request.args.get("end"))
         except DomainError:
             abort(400)
-        return csv_response(kind,["Start date","End date","Business timezone","Sale ID","UTC timestamp","SKU","Product","Source location ID","Units","Price snapshot cents","Revenue cents"],
-            [[data["start"],data["end"],data["timezone"],s.id,s.effective_at.isoformat(),data["products"][s.product_id].sku,data["products"][s.product_id].name,s.location_id,s.quantity,s.price_cents,s.quantity*s.price_cents] for s in data["sales"]])
+        from datetime import timedelta
+        from .services.revenue import sale_amount
+        from .services.reorder import utc_bounds
+        from .models import SaleRefund
+        lo,hi=utc_bounds(data["start"],data["end"]+timedelta(days=1),data["timezone"])
+        refunds=db.session.scalars(select(SaleRefund).where(SaleRefund.store_id==sid(),SaleRefund.created_at>=lo,SaleRefund.created_at<hi).order_by(SaleRefund.created_at)).all()
+        products=data["products"]
+        return csv_response(kind,["Start date","End date","Business timezone","Type","Sale ID","UTC timestamp","SKU","Product","Source location ID","Units","Price snapshot cents","Discount cents","Revenue cents"],
+            [[data["start"],data["end"],data["timezone"],"Sale",s.id,s.effective_at.isoformat(),products[s.product_id].sku,products[s.product_id].name,s.location_id,s.quantity,s.price_cents,s.discount_cents,sale_amount(s)] for s in data["sales"]]
+            +[[data["start"],data["end"],data["timezone"],"Refund",r.sale_id,r.created_at.isoformat(),products[r.product_id].sku,products[r.product_id].name,r.location_id or "",-r.quantity,"","",-r.amount_cents] for r in refunds],
+            notes=[f"Revenue cents total {data['revenue']}: sales at the saved price minus discounts, minus refunds given in these dates; before tax (the same figure as Overview and Sales history)."])
     abort(404)
 
 

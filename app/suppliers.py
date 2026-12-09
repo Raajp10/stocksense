@@ -2,7 +2,8 @@
 from datetime import datetime
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, current_app, send_from_directory
 from flask_login import login_required, current_user
-from sqlalchemy import select, func, or_
+from .services.access import permission_required
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError, OperationalError
 from .extensions import db
 from .models import Supplier, Product, PurchaseOrder
@@ -17,16 +18,16 @@ suppliers = Blueprint("suppliers", __name__)
 
 
 @suppliers.get("/suppliers")
-@owner_required
+@permission_required("suppliers")
 def list_suppliers():
     """List first: search, Active/Archived filter, one row per supplier with Open and a ⋯ menu."""
     status = "archived" if request.args.get("status") == "archived" else "active"
     term = request.args.get("q", "").strip()[:100]
     query = select(Supplier).where(Supplier.store_id == sid(), Supplier.archived.is_(status == "archived"))
-    if term:
-        like = f"%{term.lower()}%"
-        query = query.where(or_(*(func.lower(c).like(like) for c in (Supplier.name, Supplier.contact, Supplier.email, Supplier.phone))))
     items = db.session.scalars(query.order_by(func.lower(Supplier.name))).all()
+    if term:  # contact details are encrypted at rest, so they are matched after decrypting (a store has few suppliers)
+        needle = term.lower()
+        items = [x for x in items if any(needle in (v or "").lower() for v in (x.name, x.contact, x.email, x.phone))]
     counts = dict(db.session.execute(select(Supplier.archived, func.count()).where(Supplier.store_id == sid())
                                      .group_by(Supplier.archived)).all())
     products = dict(db.session.execute(select(Product.supplier_id, func.count()).where(
@@ -100,7 +101,7 @@ def edit(ident):
 
 
 @suppliers.get("/suppliers/<int:ident>")
-@owner_required
+@permission_required("suppliers")
 def detail(ident):
     """Contacts, lead time, products supplied, open and recent orders, and the activity log."""
     supplier = find(Supplier, ident)

@@ -63,6 +63,9 @@ def create_app(config=None):
         BILL_GEMINI=os.getenv('BILL_GEMINI','off'),BILL_GEMINI_MODEL=os.getenv('BILL_GEMINI_MODEL','gemini-3.5-flash-lite'))
     if config:
         app.config.update(config)
+    if not app.config.get("DATA_ENCRYPTION_KEYS"):
+        from .crypto import load_keys  # supplier contacts and bill text are encrypted at rest (see app/crypto.py)
+        app.config["DATA_ENCRYPTION_KEYS"] = load_keys(app.instance_path, production)
     Path(app.config["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     # Attach extensions to this app.
     db.init_app(app)
@@ -98,6 +101,8 @@ def create_app(config=None):
     app.register_blueprint(suppliers)
     from .purchasing import purchasing
     app.register_blueprint(purchasing)
+    from .permissions import access
+    app.register_blueprint(access)
     from .cli import register_commands
     register_commands(app)
 
@@ -148,11 +153,36 @@ def create_app(config=None):
         from .services.common import plural_unit
         return plural_unit(unit, count)
 
-    @app.template_filter("money")
-    def money(cents):
-        """Jinja filter: integer cents -> '$1,234.56'. Money is always stored as whole cents."""
+    def dollars(cents):
         sign, cents = ("−", -cents) if cents < 0 else ("", cents)
         return f"{sign}${cents // 100:,}.{cents % 100:02d}"
+
+    @app.template_filter("money")
+    def money(cents):
+        """Jinja filter: integer cents -> '$1,234.56' (money is stored as whole cents).
+
+        Costs, revenue and totals: staff without "Costs, revenue and totals" see 'Hidden' (services/access.py)."""
+        from flask_login import current_user
+        from .services.access import can
+        if getattr(current_user, "is_authenticated", False) and not can(current_user, "see_money"):
+            return "Hidden"
+        return dollars(cents)
+
+    @app.template_filter("price")
+    def price(cents):
+        """Jinja filter for a selling price: shown to staff with "Selling prices", otherwise 'Hidden'."""
+        from flask_login import current_user
+        from .services.access import can
+        if getattr(current_user, "is_authenticated", False) and not can(current_user, "see_prices"):
+            return "Hidden"
+        return dollars(cents)
+
+    @app.context_processor
+    def access_helpers():
+        """`can('sales')` in templates: what the signed-in person may see (owners: everything)."""
+        from flask_login import current_user
+        from .services.access import can
+        return {"can": lambda key: can(current_user, key)}
 
     from .services.common import DomainError
 

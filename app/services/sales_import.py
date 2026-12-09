@@ -4,12 +4,16 @@ Why: a café will not type every latte. The till already knows what sold, so the
 uploads its "item sales" export, checks a preview, and StockSense records the sales
 (stock down, sales history up, reorder suggestions updated) in one transaction.
 
-Columns are matched by name: Item/Name, SKU/Barcode, Qty, Date, and either a unit
-price or a gross-sales amount. Rows for the same product and date are combined.
-Duplicates: when the export has a transaction/receipt ID column, each receipt line gets a permanent key and a
-line that was already recorded is skipped (never counted twice). Without IDs, a file whose sales content matches
-an earlier import is refused, and sales for a product and day that already has imported sales are flagged so
-the owner must confirm they are different sales.
+Columns are matched by name: Item/Name, SKU/Barcode, Qty, Date, a unit price or a gross-sales amount, and
+optionally Discounts and Net sales. Rows for the same product, day, price and receipt are combined.
+Products marked "used in the store" (cups, beans) are never imported as sales: they are reported as failed rows.
+
+Duplicates, so a repeated or overlapping report never doubles revenue or stock:
+- the same report (same bytes, or the same sales content re-saved) is refused;
+- lines with a transaction/receipt ID get a permanent key: a receipt line already recorded is skipped;
+- lines without an ID are compared per product and day with earlier till imports that had no IDs either:
+  only the extra quantity is recorded (a midday export followed by the end-of-day export adds just the
+  afternoon). If the reports really are separate sales (two tills), the owner ticks "separate sales".
 """
 import json
 import hashlib
@@ -32,7 +36,9 @@ COLUMNS = {
     'quantity': ('qty', 'quantity', 'qtysold', 'quantitysold', 'unitssold', 'itemssold', 'count', 'sold', 'units', 'itemsold', 'numberofitems'),
     'date': ('date', 'day', 'saledate', 'businessdate', 'solddate', 'orderdate'),
     'price': ('price', 'unitprice', 'itemprice', 'pricepoint', 'avgprice', 'averageprice'),
-    'amount': ('grosssales', 'netsales', 'sales', 'total', 'amount', 'revenue', 'itemtotal', 'grossamount'),
+    'amount': ('grosssales', 'sales', 'total', 'amount', 'revenue', 'itemtotal', 'grossamount'),
+    'net': ('netsales', 'netamount', 'nettotal', 'netrevenue'),
+    'discount': ('discount', 'discounts', 'discountamount', 'discounttotal', 'comps', 'comp', 'promotions'),
     'category': ('category',),
     'transaction': ('transactionid', 'transaction', 'receiptid', 'receiptnumber', 'receiptno', 'receipt', 'orderid', 'ordernumber',
                     'ticketid', 'ticketnumber', 'ticket', 'checknumber', 'checkid', 'paymentid', 'saleid'),
@@ -57,10 +63,16 @@ def _date(value, today):
     raise ValueError(f'date “{value}” is not recognized (use 2026-11-29 or 11/29/2026)')
 
 
-def _cents(value):
+def _cents(value, signed=False):
+    """'$1,234.50' -> 123450. Discount columns are often negative ('-$1.00'); signed=True takes their size."""
     if value in (None, ''):
         return None
-    number = Decimal(str(value).replace('$', '').replace(',', '').strip())
+    text = str(value).replace('$', '').replace(',', '').strip()
+    if text.startswith('(') and text.endswith(')'):
+        text = '-' + text[1:-1]
+    number = Decimal(text)
+    if signed:
+        number = abs(number)
     if not number.is_finite() or number < 0:
         raise InvalidOperation
     return int((number * 100).quantize(Decimal('1')))
@@ -94,6 +106,9 @@ def preview(store_id, rows, file_bytes):
             product = same[0] if len(same) == 1 else None
         if not product:
             errors.append('Not in your product list. Add it under Products (or check the name/SKU), then import again.')
+        elif product.usage == 'used':
+            errors.append(f'{product.name} is marked as used in the store, not sold, so it is not imported as revenue. '
+                          'Record what was used with Scan & update → Used in store, or change the product to “Sold” or “Both”.')
         try:
             qty = Decimal(str(cells.get('quantity', '')).strip() or '0')
             if qty != qty.to_integral_value() or qty < 0:
@@ -110,20 +125,31 @@ def preview(store_id, rows, file_bytes):
         try:
             unit = _cents(cells.get('price'))
             amount = _cents(cells.get('amount'))
+            net = _cents(cells.get('net'))
+            discount = _cents(cells.get('discount'), signed=True)
         except InvalidOperation:
-            errors.append('Price/amount must be a number.'); unit = amount = None
+            errors.append('Price/amount must be a number.'); unit = amount = net = discount = None
+        if discount is None and amount is not None and net is not None:
+            discount = max(0, amount - net)
         if unit is None and amount is not None and qty:
             unit = round(amount / qty)
+        if unit is None and net is not None and qty:
+            unit = round((net + (discount or 0)) / qty)
         if unit is None and product:
             unit = product.price_cents
+        if discount is None and net is not None and unit and qty:
+            discount = max(0, qty * unit - net)
+        discount = discount or 0
         if product and not unit:
             errors.append(f'{product.name} has no selling price. Set one, or include a price/amount column.')
+        elif unit and qty and discount > qty * unit:
+            errors.append('The discount is larger than the sale itself. Check the Discounts column.')
         if qty == 0 and not errors:
             continue  # items with no sales in the report
         txid = _text(cells.get('transaction'), 80)
         item = dict(row=number, name=name or (product.name if product else code), code=code, product_id=product.id if product else None,
                     product=product.name if product else '', quantity=qty, unit_cents=unit or 0, day=day.isoformat(), errors=errors,
-                    transaction=txid)
+                    transaction=txid, discount_cents=discount)
         out.append(item)
         if errors:
             problems.append(item)
@@ -131,9 +157,10 @@ def preview(store_id, rows, file_bytes):
             key = (product.id, day.isoformat(), item['unit_cents'], txid)
             if key in combined:
                 combined[key]['quantity'] += qty
+                combined[key]['discount_cents'] += discount
             else:
                 combined[key] = dict(product_id=product.id, product=product.name, unit=product.unit, day=day.isoformat(),
-                                     quantity=qty, unit_cents=item['unit_cents'], transaction=txid)
+                                     quantity=qty, unit_cents=item['unit_cents'], transaction=txid, discount_cents=discount)
     if not out:
         raise DomainError('No sales rows found under the header.')
     lines = sorted(combined.values(), key=lambda l: (l['day'], l['product'], l['transaction']))
@@ -141,26 +168,67 @@ def preview(store_id, rows, file_bytes):
     content = content_digest(store_id, lines)
     already = bool(db.session.scalar(select(Operation.id).where(Operation.store_id == store_id, Operation.token.in_(
         [f'pos-{digest[:40]}-0', f'pos-{content[:40]}-0']))))
-    recorded = set(db.session.scalars(select(Operation.token).where(Operation.store_id == store_id,
-        Operation.token.in_([line_token(store_id, l) for l in lines if l['transaction']])))) if lines else set()
-    imported_days = _imported_days(store_id, store.timezone, lines)
+    plan_lines(store_id, store.timezone, lines, separate=False)
     for line in lines:
-        if line['transaction'] and line_token(store_id, line) in recorded:
-            line['duplicate'] = f'Receipt {line["transaction"]} was already imported. Skipped.'
-        elif not line['transaction'] and (line['product_id'], line['day']) in imported_days:
-            line['overlap'] = 'Imported sales already exist for this product on this day. Check this is not the same sale.'
-    todo = [l for l in lines if 'duplicate' not in l]
+        line['amount'] = line_amount(line)
+    todo = [l for l in lines if l['record']]
     need = {}
     for line in todo:  # stock check against current totals (all locations), only for what will be recorded
         line['stock'] = quantity(store_id, line['product_id'])
-        need[line['product_id']] = need.get(line['product_id'], 0) + line['quantity']
+        need[line['product_id']] = need.get(line['product_id'], 0) + line['record']
     for line in todo:
         if need[line['product_id']] > line['stock']:
             line['error'] = f'Only {line["stock"]} {line["unit"]} recorded in stock but the till sold {need[line["product_id"]]}. Record the missing delivery or a stock count first.'
     return {'rows': out, 'lines': lines, 'problems': len(problems), 'digest': digest, 'content': content, 'already_imported': already,
-            'ready': len(todo), 'skipped': len(lines) - len(todo), 'overlaps': sum('overlap' in l for l in todo),
-            'units': sum(l['quantity'] for l in todo), 'revenue_cents': sum(l['quantity'] * l['unit_cents'] for l in todo),
-            'blocked': already or not todo or any('error' in l for l in todo)}
+            'ready': len(todo), 'skipped': sum(1 for l in lines if not l['record']), 'reduced': sum(1 for l in todo if l['record'] < l['quantity']),
+            'unreceipted': sum(1 for l in lines if not l['transaction'] and l.get('prior')),
+            'units': sum(l['record'] for l in todo), 'revenue_cents': sum(line_amount(l) for l in todo),
+            'nothing_new': not todo, 'blocked': already or any('error' in l for l in todo)}
+
+
+def line_amount(line, qty=None):
+    """Revenue of (part of) a till line: quantity × unit price − its share of the discount."""
+    qty = line['record'] if qty is None else qty
+    return qty * line['unit_cents'] - discount_share(line, qty)
+
+
+def discount_share(line, qty):
+    full = int(line['quantity'])
+    return int(line.get('discount_cents') or 0) * qty // full if full else 0
+
+
+def plan_lines(store_id, zone, lines, separate):
+    """Decide how much of each line is new; sets line['record'] (units to record) and a note.
+
+    Receipt lines already recorded are skipped. Lines without a receipt ID are compared per product and day with
+    earlier imports that had no receipt IDs: only the extra quantity is new, unless `separate` says these
+    reports are different sales (for example a second till)."""
+    recorded = set(db.session.scalars(select(Operation.token).where(Operation.store_id == store_id,
+        Operation.token.in_([line_token(store_id, l) for l in lines if l['transaction']])))) if lines else set()
+    prior = {} if separate else _imported_without_receipts(store_id, zone, lines)
+    for line in lines:
+        line.pop('duplicate', None); line.pop('covered', None); line.pop('partial', None)
+        line['record'] = line['quantity']
+        if line['transaction']:
+            if line_token(store_id, line) in recorded:
+                line['record'] = 0
+                line['duplicate'] = f'Receipt {line["transaction"]} was already imported. Skipped.'
+            continue
+        key = (line['product_id'], line['day'])
+        before = prior.get(key, 0)
+        line['prior'] = before
+        if not before:
+            continue
+        take = min(before, line['quantity'])
+        prior[key] = before - take
+        line['record'] = line['quantity'] - take
+        if not line['record']:
+            line['covered'] = (f'Earlier till imports already recorded {before} {line["unit"]} for this day, so this looks like the same '
+                               f'sales. Skipped.')
+        else:
+            line['partial'] = (f'Earlier till imports recorded {take} of these {line["quantity"]} for this day; '
+                               f'only the {line["record"]} extra will be recorded.')
+    return lines
 
 
 def content_digest(store_id, lines):
@@ -175,49 +243,61 @@ def line_token(store_id, line):
     return 'pos-tx-' + hashlib.sha256(key.encode()).hexdigest()[:40]
 
 
-def _imported_days(store_id, zone, lines):
-    """(product, local day) pairs that already have imported till sales."""
+def _imported_without_receipts(store_id, zone, lines):
+    """{(product, local day): units} already imported from till reports whose lines had no receipt ID."""
     ids = {l['product_id'] for l in lines if not l['transaction']}
     if not ids:
-        return set()
-    rows = db.session.execute(select(Sale.product_id, Sale.effective_at).join(Operation, Operation.id == Sale.operation_id)
-        .where(Sale.store_id == store_id, Sale.product_id.in_(ids), Operation.token.like('pos-%'))).all()
+        return {}
+    rows = db.session.execute(select(Sale.product_id, Sale.effective_at, Sale.quantity).join(Operation, Operation.id == Sale.operation_id)
+        .where(Sale.store_id == store_id, Sale.product_id.in_(ids), Sale.source == 'imported',
+               Operation.token.like('pos-%'), Operation.token.not_like('pos-tx-%'))).all()
     tz = ZoneInfo(zone)
-    return {(pid, at.replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat()) for pid, at in rows}
+    out = {}
+    for pid, at, qty in rows:
+        key = (pid, at.replace(tzinfo=timezone.utc).astimezone(tz).date().isoformat())
+        out[key] = out.get(key, 0) + qty
+    return out
 
 
-def apply(actor, lines, digest, location_order, content=None, filename='', confirm_overlap=False):
+def apply(actor, lines, digest, location_order, content=None, filename='', separate=False):
     """Record the previewed lines as sales in one transaction. Stock comes from `location_order` first.
 
-    Receipt lines already recorded (same transaction ID) are skipped, so a repeated import never adds revenue or
-    takes stock twice. Returns counts of imported and skipped lines.
-    """
+    What is new is decided again here, under the store lock (see plan_lines), so two people importing
+    overlapping reports at the same time still can't record the same sales twice."""
     from .inventory import move
+    from .access import can
     try:
-        actor = lock_store(actor, owner=True)
+        actor = lock_store(actor)
+        if not can(actor, 'import_sales'):
+            raise DomainError("Your account can't import till reports. Ask the store owner.")
         if not re.fullmatch(r'[0-9a-f]{64}', digest or '') or (content and not re.fullmatch(r'[0-9a-f]{64}', content)):
             raise DomainError('Upload the till file again.')
         tokens = [f'pos-{digest[:40]}-0'] + ([f'pos-{content[:40]}-0'] if content else [])
         if db.session.scalar(select(Operation.id).where(Operation.store_id == actor.store_id, Operation.token.in_(tokens))):
             raise DomainError('This till report was already imported, so its sales were not recorded twice.')
         store = db.session.get(Store, actor.store_id)
-        if not confirm_overlap and _imported_days(actor.store_id, store.timezone, lines) & {(l['product_id'], l['day']) for l in lines if not l.get('transaction')}:
-            raise DomainError('Some of these products already have imported sales on the same day. Tick the box to confirm they are different sales.')
+        for line in lines:
+            line.setdefault('transaction', '')
+            line.setdefault('discount_cents', 0)
+        plan_lines(actor.store_id, store.timezone, lines, separate)
         locations = [scoped(Location, lid, actor.store_id, True) for lid in location_order]
-        units = revenue = imported = skipped = 0
+        units = revenue = imported = skipped = reduced = 0
         base = (content or digest)[:40]
         for index, line in enumerate(lines):
-            line.setdefault('transaction', '')
             product = scoped(Product, int(line['product_id']), actor.store_id, True)
-            qty, price = int(line['quantity']), int(line['unit_cents'])
-            if qty <= 0 or price <= 0:
-                raise DomainError(f'{product.name}: quantity and price must be positive.')
-            token = line_token(actor.store_id, line) if line['transaction'] else f'pos-{base}-{index}'
-            if line['transaction'] and db.session.scalar(select(Operation.id).where(Operation.store_id == actor.store_id, Operation.token == token)):
+            qty, price = int(line['record']), int(line['unit_cents'])
+            if not qty:
                 skipped += 1
                 continue
+            if price <= 0:
+                raise DomainError(f'{product.name}: the price must be positive.')
+            if product.usage == 'used':
+                raise DomainError(f'{product.name} is marked as used in the store, not sold. Upload the report again.')
+            reduced += qty < int(line['quantity'])
+            token = line_token(actor.store_id, line) if line['transaction'] else f'pos-{base}-{index}'
             op = Operation(store_id=actor.store_id, token=token, fingerprint=digest, kind='sale', actor_id=actor.id,
-                           result={'source': 'till import', 'line': index, 'file': filename[:120], 'transaction': line['transaction']})
+                           result={'source': 'till import', 'line': index, 'file': filename[:120], 'transaction': line['transaction'],
+                                   'reported_quantity': int(line['quantity'])})
             db.session.add(op); db.session.flush()
             remaining, first = qty, None
             for location in locations:  # shelf first, then backroom, etc.
@@ -232,12 +312,14 @@ def apply(actor, lines, digest, location_order, content=None, filename='', confi
             day = date.fromisoformat(line['day'])
             effective = datetime.combine(day, time(12), ZoneInfo(store.timezone)).astimezone(timezone.utc).replace(tzinfo=None)
             effective = min(effective, datetime.now(timezone.utc).replace(tzinfo=None))  # today's report: not in the future
+            discount = discount_share(line, qty)
             db.session.add(Sale(store_id=actor.store_id, product_id=product.id, location_id=first, quantity=qty,
-                                price_cents=price, actor_id=actor.id, operation_id=op.id, effective_at=effective))
-            units += qty; revenue += qty * price; imported += 1
+                                price_cents=price, discount_cents=discount, source='imported',
+                                actor_id=actor.id, operation_id=op.id, effective_at=effective))
+            units += qty; revenue += qty * price - discount; imported += 1
         if not imported:
-            raise DomainError('Every line in this report was already imported. Nothing was added.')
+            raise DomainError('Everything in this report was already imported. Nothing was added.')
         db.session.commit()
-        return {'lines': imported, 'skipped': skipped, 'units': units, 'revenue_cents': revenue}
+        return {'lines': imported, 'skipped': skipped, 'reduced': reduced, 'units': units, 'revenue_cents': revenue}
     except Exception:
         db.session.rollback(); raise

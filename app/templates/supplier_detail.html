@@ -5,9 +5,9 @@
 <a class="back-link" href="{{url_for('suppliers.list_suppliers',status='archived' if s.archived else None)}}">← Suppliers</a>
 <div class="loc-heading"><div class="sup-identity sup-title">{{supplier_avatar(s,'lg')}}<div><h1>{{s.name}}</h1>
   <span class="badge {{'warning' if s.archived else 'soft'}}">{{'Archived' if s.archived else 'Active'}}</span>{% if s.contact %} <span class="muted">Contact: {{s.contact}}</span>{% endif %}</div></div>
-  <div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('suppliers.edit',ident=s.id)}}">Edit</a>
+  {% if current_user.role=='owner' %}<div class="loc-heading-actions"><a class="btn btn-outline-secondary" href="{{url_for('suppliers.edit',ident=s.id)}}">Edit</a>
   {% if s.archived %}<form method="post" action="{{url_for('suppliers.restore',ident=s.id)}}"><input type="hidden" name="csrf_token" value="{{csrf_token()}}"><button class="btn btn-primary">Restore</button></form>
-  {% else %}<a class="btn btn-outline-secondary" href="{{url_for('suppliers.archive',ident=s.id)}}">Archive…</a>{% endif %}</div></div>
+  {% else %}<a class="btn btn-outline-secondary" href="{{url_for('suppliers.archive',ident=s.id)}}">Archive…</a>{% endif %}</div>{% endif %}</div>
 {% if s.archived %}<div class="alert alert-warning" role="status">Archived: it can't be chosen for new products or orders. Past purchase orders are kept below.</div>{% endif %}
 <div class="sup-detail-grid">
 <section class="panel"><h2>Contact</h2>

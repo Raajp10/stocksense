@@ -25,7 +25,7 @@ def test_released_barcode_histories_merge_and_preserve_data(tmp_path,revision):
         db.session.commit();ident=db.session.scalar(text("SELECT id FROM product WHERE sku='KEEP'"))
         upgrade(directory=directory)
         assert db.session.scalar(text('SELECT barcode FROM product WHERE id=:i'),{'i':ident})=='4006381333931'
-        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='e8b4f1c7a2d9'  # latest revision (supplier profiles)
+        assert db.session.scalar(text('SELECT version_num FROM alembic_version'))=='a7c3e9d1f5b2'  # latest revision (sales sources, refunds, staff permissions, encryption)
         assert any('cost_cents' in c['sqltext'] for c in inspect(db.engine).get_check_constraints('product'))
         check(directory=directory)
         downgrade(directory=directory,revision=revision)

@@ -1,22 +1,27 @@
 """Product-first scanner pages; every write requires a signed review and explicit confirmation."""
 import re
+from uuid import uuid4
 from flask import Blueprint, render_template, request, redirect, url_for, flash, abort, jsonify
 from flask_login import current_user, login_required
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from .extensions import db
-from .models import Product, Location, PurchaseOrder, Operation, StockMovement, Sale, User, Store
+from .models import Product, Location, PurchaseOrder, Operation, StockMovement, Sale, SaleRefund, User, Store
+from .services.access import can, permission_required
+from .services.inventory import execute
+from .services.revenue import sale_amount
 from .services.common import DomainError, scoped, whole
 from .services.scan import BARCODE
-from .services.scan_update import ACTIONS, identify, product_state, build_review, read_review, confirm_review
+from .services.scan_update import ACTIONS, actions_for, identify, product_state, build_review, read_review, confirm_review
 
 scanner = Blueprint('scanner', __name__)
 
 
 def _page(product_id=None, action=None, form=None, **extra):
     state = product_state(current_user.store_id, product_id) if product_id else {}
-    action = action if action in ACTIONS else None
-    return render_template('scan.html', state=state, action=action, actions=ACTIONS, form=form or {},
+    allowed = actions_for(state['product']) if state else ACTIONS
+    action = action if action in allowed else None
+    return render_template('scan.html', state=state, action=action, actions=allowed, form=form or {},
         code=request.values.get('code', '')[:200], results=None, unknown=False, error=None,
         order_id=request.values.get('order_id', ''), **extra)
 
@@ -145,14 +150,57 @@ def status(token):
 @login_required
 def transaction(ident):
     op = db.session.scalar(select(Operation).where(Operation.store_id == current_user.store_id, Operation.id == ident))
-    if not op or (current_user.role != 'owner' and op.actor_id != current_user.id):
+    sales_record = op is not None and op.kind in ('sale', 'refund')
+    if not op or (current_user.role != 'owner' and op.actor_id != current_user.id and not (sales_record and can(current_user, 'sales'))):
         abort(404)
     movements = db.session.execute(select(StockMovement, Product, Location).join(Product, Product.id == StockMovement.product_id)
         .join(Location, Location.id == StockMovement.location_id).where(StockMovement.store_id == current_user.store_id,
         StockMovement.operation_id == op.id).order_by(StockMovement.delta, StockMovement.id)).all()
-    sale = db.session.scalar(select(Sale).where(Sale.store_id == current_user.store_id, Sale.operation_id == op.id))
-    state = product_state(current_user.store_id, movements[0][1].id) if movements and not movements[0][1].archived else None
+    refund = db.session.scalar(select(SaleRefund).where(SaleRefund.store_id == current_user.store_id, SaleRefund.operation_id == op.id))
+    sale = db.session.scalar(select(Sale).where(Sale.store_id == current_user.store_id,
+                                               Sale.id == refund.sale_id if refund else Sale.operation_id == op.id))
+    refunds = db.session.scalars(select(SaleRefund).where(SaleRefund.store_id == current_user.store_id, SaleRefund.sale_id == sale.id)
+                                 .order_by(SaleRefund.id)).all() if sale else []
+    product = db.session.get(Product, sale.product_id) if sale else (movements[0][1] if movements else None)
+    state = product_state(current_user.store_id, product.id) if product and not product.archived else None
     actor = db.session.get(User, op.actor_id)
     store = db.session.get(Store, current_user.store_id)
-    return render_template('scan_transaction.html', op=op, movements=movements, sale=sale, state=state, actor=actor,
-        zone=store.timezone, actions=ACTIONS, saved=request.args.get('saved')=='1')
+    left_units = sale.quantity - sum(r.quantity for r in refunds) if sale else 0
+    left_cents = sale_amount(sale) - sum(r.amount_cents for r in refunds) if sale else 0
+    places = db.session.scalars(select(Location).where(Location.store_id == current_user.store_id, Location.archived.is_(False),
+                                                      Location.status == 'active').order_by(Location.code)).all()
+    return render_template('scan_transaction.html', op=op, movements=movements, sale=sale, refund=refund, refunds=refunds,
+        product=product, state=state, actor=actor, zone=store.timezone, actions=ACTIONS, saved=request.args.get('saved') == '1',
+        sale_amount=sale_amount(sale) if sale else 0, left_units=left_units, left_cents=left_cents, places=places,
+        sale_op=db.session.get(Operation, sale.operation_id) if sale and refund else None, token=uuid4().hex,
+        names=dict(db.session.execute(select(User.id, User.name).where(User.store_id == current_user.store_id)).all()))
+
+
+@scanner.post('/scan/transactions/<int:ident>/refund')
+@permission_required('refunds')
+def refund(ident):
+    """Give money back for (part of) a recorded sale; optionally put the returned items back on a shelf."""
+    sale = db.session.scalar(select(Sale).where(Sale.store_id == current_user.store_id, Sale.operation_id == ident))
+    if not sale:
+        abort(404)
+    form = request.form
+    try:
+        amount = form.get('amount', '').strip().replace('$', '')
+        if amount:
+            try:
+                amount = round(float(amount) * 100)
+            except ValueError:
+                raise DomainError('Enter the refund as an amount, for example 5.50, or leave it blank.') from None
+        payload = dict(sale_id=sale.id, quantity=form.get('quantity', ''), amount_cents=amount if amount != '' else None,
+                       reason=form.get('reason', '')[:250], restock=form.get('restock') == 'yes',
+                       location_id=form.get('location_id') if form.get('restock') == 'yes' else None)
+        result = execute(current_user, 'refund', payload, form.get('token', ''))
+        flash(('Already recorded; nothing was refunded twice.' if result['duplicate'] else
+               f"Refund recorded: {result['quantity']} {'item' if result['quantity'] == 1 else 'items'}"
+               + (', back in stock.' if result['restocked'] else ', not returned to stock.')
+               + ' Revenue for today goes down by the refunded amount.'), 'success')
+        return redirect(url_for('scanner.transaction', ident=result['operation_id']))
+    except (DomainError, IntegrityError, OperationalError) as exc:
+        db.session.rollback()
+        flash(str(exc) if isinstance(exc, DomainError) else 'The refund could not be saved. Try again.', 'danger')
+        return redirect(url_for('scanner.transaction', ident=ident) + '#refund')

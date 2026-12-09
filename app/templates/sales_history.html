@@ -18,10 +18,10 @@
 <p class="sales-range small muted mb-0"><strong>{{range_label}}</strong> · {{zone}} dates, both days included{{' · includes today so far' if includes_today}}. “Last 7 days” and “Last 30 days” include today.{% if f.active %} · <a href="{{url_for('sales_import.history',start=f.start.isoformat(),end=f.end.isoformat())}}">Clear search, source and product</a>{% endif %}</p>
 </section>
 <div class="stats sales-stats">
-  <div class="stat"><span>Sales revenue</span><h2>{{s.revenue|money}}</h2><small>at the price when sold, before tax</small></div>
+  <div class="stat"><span>Sales revenue</span><h2>{{s.revenue|money}}</h2><small>{% if not can('see_money') %}amounts are hidden for your account{% elif s.discounts or s.refunds %}{{s.gross|money}} sold{% if s.discounts %} − {{s.discounts|money}} discounts{% endif %}{% if s.refunds %} − {{s.refunds|money}} refunded{% endif %} · before tax{% else %}at the price when sold, before tax{% endif %}</small></div>
   {% if s.item_total is not none %}<div class="stat"><span>Items sold</span><h2>{{s.item_total|units(s.unit)}}</h2><small>{{s.products}} {{'product' if s.products==1 else 'products'}}, all counted in {{s.unit|plural_unit(2)}}</small></div>
   {% else %}<div class="stat"><span>Products sold</span><h2>{{s.products}}</h2><small>{% if s.unit_list|length>1 %}quantities are in {{s.unit_list|length}} different units, so they aren't added up; see each product below{% else %}none in these dates{% endif %}</small></div>{% endif %}
-  <div class="stat"><span>Sales recorded</span><h2>{{s.sales}}</h2><small>{{'sale' if s.sales==1 else 'sales'}} · {{range_label}}</small></div>
+  <div class="stat"><span>Sales recorded</span><h2>{{s.sales}}</h2><small>{{'sale' if s.sales==1 else 'sales'}}{% if s.refund_count %} and {{s.refund_count}} {{'refund' if s.refund_count==1 else 'refunds'}}{% endif %} · {{range_label}}</small></div>
 </div>
 <section class="panel"><div class="section-heading"><h2>{{'Sales of '~focus.product.name if focus else 'By product'}}</h2>
   {% if products|length>1 %}<nav class="sales-sort" aria-label="Sort products">Sort by {% for k,label in sorts.items() %}<a href="{{url_for('sales_import.history',**dict(keep,sort=k if k!='revenue' else None))}}" {{'aria-current=true' if f.sort==k}}>{{label}}</a>{% endfor %}</nav>{% endif %}
@@ -29,14 +29,17 @@
 {% if products %}<div class="table-responsive"><table class="table sales-products"><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales</th><th>Revenue</th></tr></thead><tbody>
 {% for r in products %}{% set p=r.product %}<tr class="{{'is-focus' if focus and focus.product.id==p.id}}">
   <td><a class="product-cell" href="{{url_for('sales_import.history',**dict(keep,product=p.id))}}" aria-label="Show the sales behind {{p.name}}"><img src="{{url_for('catalog.photo',ident=p.id)}}" alt=""><span><strong>{{p.name}}</strong><small>{{p.sku}}</small></span></a></td>
-  <td>{{r.quantity|units(p.unit)}}</td><td>{{r.sales}}</td><td>{{r.revenue|money}}</td></tr>{% endfor %}
+  <td>{{r.quantity|units(p.unit)}}{% if r.refunded_units %}<small class="d-block muted">{{r.refunded_units|units(p.unit)}} refunded</small>{% endif %}</td><td>{{r.sales}}</td><td>{{r.revenue|money}}{% if r.refunds %}<small class="d-block muted">after {{r.refunds|money}} refunded</small>{% endif %}</td></tr>{% endfor %}
 </tbody>{% if products|length>1 %}<tfoot><tr><td><strong>Total</strong></td><td class="muted small">{{'see each product' if s.item_total is none else s.item_total|units(s.unit)}}</td><td>{{s.sales}}</td><td><strong>{{s.revenue|money}}</strong></td></tr></tfoot>{% endif %}</table></div>
 {% if not focus %}<p class="small muted mb-0">Choose a product to see the individual sales behind its total.</p>{% endif %}
 {% else %}<p class="muted mb-0">No sales match{{' these filters' if f.active else ' these dates'}}. {% if f.active %}<a href="{{url_for('sales_import.history',start=f.start.isoformat(),end=f.end.isoformat())}}">Clear the filters</a>, try{% else %}Try{% endif %} <a href="{{url_for('sales_import.history',start=(today-timedelta(days=29)).isoformat(),end=today.isoformat())}}">the last 30 days</a>, or <a href="{{url_for('sales_import.upload')}}">import a till report</a>.</p>{% endif %}
 </section>
+{% if used %}<section class="panel"><div class="section-heading"><h2>Used in the store <span class="muted small">not revenue</span></h2></div>
+<p class="small muted">Supplies and ingredients used to make what you sell, in the same dates. They lower stock and count towards reorder suggestions, but they were not sold.</p>
+<ul class="sales-used">{% for u in used %}<li><a class="product-cell" href="{{url_for('catalog.product_detail',ident=u.product.id)}}"><img src="{{url_for('catalog.photo',ident=u.product.id)}}" alt=""><span><strong>{{u.product.name}}</strong><small>{{u.product.sku}}</small></span></a><b>{{u.quantity|units(u.product.unit)}}</b></li>{% endfor %}</ul></section>{% endif %}
 {% if rows %}
 <section class="panel"><div class="section-heading"><h2>{{'Sales' if focus else 'Recent sales'}} <span class="muted small">{{recent|length}} of {{rows|length}}</span></h2>{% if rows|length>recent|length %}<a href="{{url_for('sales_import.all_sales',**keep)}}">View all {{rows|length}} →</a>{% endif %}</div>
 {% include '_sales_rows.html' %}
 </section>{% endif %}
-<p class="small muted">Revenue = quantity × the selling price saved on each sale, before tax; the same figure is used on Overview and in CSV downloads. StockSense doesn't record discounts or refunds, and stock corrections (counts, waste) never change revenue.</p>
+<p class="small muted">Revenue = each sale's quantity × the price saved on it, minus its discount, minus refunds given in these dates; before tax. The same figure is used on Overview, in CSV downloads and in Ask StockSense. Stock used in the store, waste and count corrections never change revenue.</p>
 {% endblock %}

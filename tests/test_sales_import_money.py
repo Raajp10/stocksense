@@ -38,7 +38,7 @@ def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, own
     result = preview(1, read_rows(SQUARE, 'square.csv'), SQUARE)
     shelf, back = locs()  # shelf (3 units) first, then backroom (5)
     out = apply(owner, result['lines'], result['digest'], [shelf, back])
-    assert out == {'lines': 1, 'skipped': 0, 'units': 3, 'revenue_cents': 1650}
+    assert out == {'lines': 1, 'skipped': 0, 'reduced': 0, 'units': 3, 'revenue_cents': 1650}
     oat = db.session.scalar(select(Product).where(Product.store_id == 1))
     assert quantity(1, oat.id, shelf) == 0 and quantity(1, oat.id, back) == 5
     sale = db.session.scalar(select(Sale).order_by(Sale.id.desc()))
@@ -85,7 +85,7 @@ def test_sales_import_pages_are_owner_only_and_work_end_to_end(app, client, sign
     assert b'Record 1 sales line' in preview_page.data and b'1</strong> line ready to import' in preview_page.data and b'Blueberry muffin' in preview_page.data
     token = preview_page.data.split(b'name="token" value="')[1].split(b'"')[0].decode()
     done = signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': locs()[1]}, follow_redirects=True)
-    assert b'Imported 1 line from square.csv' in done.data and b'Skipped 0 already-imported lines' in done.data
+    assert b'Imported 1 line from square.csv' in done.data and b'Skipped 0 lines already imported' in done.data
     oat = db.session.scalar(select(Product).where(Product.store_id == 1))
     assert quantity(1, oat.id, locs()[1]) == 2  # backroom chosen first
     signed_in.post('/logout'); client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
@@ -117,7 +117,10 @@ def test_money_insights_on_the_demo_seed(tmp_path, monkeypatch):
         assert any(t['product'].name == 'New seasonal blend' for t in m['tied'])
         demo_file = Path('DEMO/excel/square_item_sales.csv').read_bytes()
         result = preview(1, read_rows(demo_file, 'square_item_sales.csv'), demo_file)
-        assert len(result['lines']) == 6 and result['problems'] == 1 and not result['blocked']
+        assert len(result['lines']) == 5 and result['problems'] == 2 and not result['blocked']  # muffin unknown; cups are used, not sold
+        assert any('used in the store' in e for r in result['rows'] for e in r['errors'])
+        cups = db.session.scalar(select(Product).where(Product.store_id == 1, Product.name == '12 oz cups'))
+        assert cups.usage == 'used' and not db.session.scalar(select(Sale.id).where(Sale.product_id == cups.id))
 
 
 def test_money_filter_handles_negative_values(app):

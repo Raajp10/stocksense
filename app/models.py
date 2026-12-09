@@ -13,6 +13,7 @@ from uuid import uuid4
 from flask_login import UserMixin
 from sqlalchemy import CheckConstraint, UniqueConstraint, ForeignKeyConstraint, Index
 from .extensions import db
+from .crypto import Encrypted
 
 
 def now():
@@ -46,6 +47,9 @@ class User(UserMixin, Scoped, db.Model):
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(10), nullable=False)
     active = db.Column(db.Boolean, nullable=False, default=True)
+    # Staff only: what the owner lets this person see and do beyond the basics (see services/access.py).
+    # None = the store's standard staff access.
+    permissions = db.Column(db.JSON, nullable=True)
     __table_args__ = (UniqueConstraint("store_id", "id"), CheckConstraint("role IN ('owner','staff')"))
 
     @property
@@ -57,14 +61,15 @@ class User(UserMixin, Scoped, db.Model):
 class Supplier(Scoped, db.Model):
     """A vendor. lead_time_days + safety_days = days of stock the reorder formula must cover."""
     name = db.Column(db.String(100), nullable=False)
-    contact = db.Column(db.String(250), nullable=False, default="")
-    email = db.Column(db.String(150), nullable=False, default="", server_default="")
-    phone = db.Column(db.String(60), nullable=False, default="", server_default="")
-    address = db.Column(db.String(500), nullable=False, default="", server_default="")
+    # Contact details are encrypted at rest (app/crypto.py); lengths are checked by the supplier form.
+    contact = db.Column(Encrypted, nullable=False, default="")
+    email = db.Column(Encrypted, nullable=False, default="", server_default="")
+    phone = db.Column(Encrypted, nullable=False, default="", server_default="")
+    address = db.Column(Encrypted, nullable=False, default="", server_default="")
     lead_time_days = db.Column(db.Integer, nullable=False, default=3)
     safety_days = db.Column(db.Integer, nullable=False, default=2)
     archived = db.Column(db.Boolean, nullable=False, default=False)
-    notes = db.Column(db.String(1000), nullable=False, default="", server_default="")
+    notes = db.Column(Encrypted, nullable=False, default="", server_default="")
     logo_key = db.Column(db.String(100))   # optional uploaded logo (JPEG in UPLOAD_DIR); initials are shown otherwise
     activity = db.Column(db.JSON, nullable=False, default=list, server_default="[]")  # who created/edited/archived it, and what changed
     __table_args__ = (UniqueConstraint("store_id", "id"), CheckConstraint("lead_time_days >= 0 AND safety_days >= 0"))
@@ -90,6 +95,8 @@ class Product(Scoped, db.Model):
     unit = db.Column(db.String(30), nullable=False, default="unit")
     cost_cents = db.Column(db.Integer, nullable=False, default=0)
     price_cents = db.Column(db.Integer, nullable=False, default=0)
+    # sold = sold to customers; used = used in the store (cups, beans, syrups): leaves stock, never revenue; both.
+    usage = db.Column(db.String(10), nullable=False, default="sold", server_default="sold")
     reorder_level = db.Column(db.Integer, nullable=False, default=0)
     pack_size = db.Column(db.Integer, nullable=True)        # units per case the supplier sells; None = single units
     min_order_qty = db.Column(db.Integer, nullable=True)    # supplier minimum order, in units; None = no minimum
@@ -161,7 +168,9 @@ class Operation(Scoped, db.Model):
 
 
 class Sale(Scoped, db.Model):
-    """A recorded sale, with the selling price copied at sale time so history never changes."""
+    """A recorded sale, with the selling price copied at sale time so history never changes.
+
+    Revenue of a sale = quantity × price_cents − discount_cents (before tax). Refunds are separate SaleRefund rows."""
     product_id = db.Column(db.Integer, nullable=False)
     location_id = db.Column(db.Integer, nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
@@ -169,8 +178,37 @@ class Sale(Scoped, db.Model):
     actor_id = db.Column(db.Integer, nullable=False)
     operation_id = db.Column(db.Integer, nullable=False, unique=True)
     effective_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
+    discount_cents = db.Column(db.Integer, nullable=False, default=0, server_default="0")  # whole line; 0..quantity×price (checked in code)
+    # manual (sales screen) | scan (Scan & update) | imported (till report) | unknown (recorded before sources were saved)
+    source = db.Column(db.String(12), nullable=False, default="manual", server_default="manual")
     __table_args__ = (
+        Index("uq_sale_store_id", "store_id", "id", unique=True),  # lets refunds reference (store, sale)
         CheckConstraint("quantity > 0 AND price_cents >= 0"),
+        ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
+        ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
+        ForeignKeyConstraint(["store_id", "actor_id"], ["user.store_id", "user.id"]),
+        ForeignKeyConstraint(["store_id", "operation_id"], ["operation.store_id", "operation.id"]),
+    )
+
+
+class SaleRefund(Scoped, db.Model):
+    """Money given back for (part of) one recorded sale. It lowers revenue on the day it was refunded.
+
+    restocked: the items came back and were put on `location_id` (a ledger movement records it); otherwise
+    stock is unchanged (e.g. the drink was poured away)."""
+    sale_id = db.Column(db.Integer, nullable=False, index=True)
+    product_id = db.Column(db.Integer, nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    amount_cents = db.Column(db.Integer, nullable=False)
+    restocked = db.Column(db.Boolean, nullable=False, default=False)
+    location_id = db.Column(db.Integer)
+    reason = db.Column(db.String(250), nullable=False)
+    actor_id = db.Column(db.Integer, nullable=False)
+    operation_id = db.Column(db.Integer, nullable=False, unique=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=now, index=True)
+    __table_args__ = (
+        CheckConstraint("quantity > 0 AND amount_cents >= 0"),
+        ForeignKeyConstraint(["store_id", "sale_id"], ["sale.store_id", "sale.id"]),
         ForeignKeyConstraint(["store_id", "product_id"], ["product.store_id", "product.id"]),
         ForeignKeyConstraint(["store_id", "location_id"], ["location.store_id", "location.id"]),
         ForeignKeyConstraint(["store_id", "actor_id"], ["user.store_id", "user.id"]),
@@ -332,7 +370,7 @@ class DocumentImport(Scoped, db.Model):
     """An uploaded bill/receipt/email: extracted text, editable review data (JSON) and its final status."""
     source_name = db.Column(db.String(200), nullable=False)
     source_hash = db.Column(db.String(64), nullable=False)
-    source_text = db.Column(db.Text, nullable=False)
+    source_text = db.Column(Encrypted, nullable=False)  # bill text can hold bank/contact details: encrypted at rest
     source_key = db.Column(db.String(100))
     data = db.Column(db.JSON, nullable=False)
     status = db.Column(db.String(20), nullable=False, default="draft")

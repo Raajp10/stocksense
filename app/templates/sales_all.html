@@ -4,8 +4,8 @@
 {% set keep=dict(start=f.start.isoformat(),end=f.end.isoformat(),q=f.q or None,source=f.source or None,product=f.product,sort=f.sort if f.sort!='revenue' else None) %}
 <a class="back-link" href="{{sales_list_url()}}">← Sales history</a>
 <div class="page-heading"><div><span class="eyebrow">Sales</span><h1>All sales · {{range_label}}</h1>
-<p class="muted">{{rows|length}} {{'sale' if rows|length==1 else 'sales'}} · {{summary.revenue|money}} revenue{% if f.q %} · search “{{f.q}}”{% endif %}{% if f.source %} · {{sources[f.source]}}{% endif %}{% if focus %} · {{focus.product.name}}{% endif %}. Dates in {{zone}}.</p></div>
+<p class="muted">{{summary.sales}} {{'sale' if summary.sales==1 else 'sales'}}{% if summary.refund_count %} and {{summary.refund_count}} {{'refund' if summary.refund_count==1 else 'refunds'}}{% endif %} · {{summary.revenue|money}} revenue{% if f.q %} · search “{{f.q}}”{% endif %}{% if f.source %} · {{sources[f.source]}}{% endif %}{% if focus %} · {{focus.product.name}}{% endif %}. Dates in {{zone}}.</p></div>
 <a class="btn btn-outline-secondary" href="{{url_for('sales_import.export',**keep)}}">Download CSV</a></div>
-<section class="panel">{% if shown %}{% include '_sales_rows.html' %}{% else %}<p class="muted mb-0">No sales match these filters.</p>{% endif %}
+<section class="panel">{% if shown %}{% include '_sales_rows.html' %}{% else %}<p class="muted mb-0">No sales or refunds match these filters.</p>{% endif %}
 {% if pages>1 %}<nav class="sales-pages" aria-label="Pages">{% if page>1 %}<a href="{{url_for('sales_import.all_sales',page=page-1,**keep)}}">← Newer</a>{% endif %}<span>Page {{page}} of {{pages}}</span>{% if page<pages %}<a href="{{url_for('sales_import.all_sales',page=page+1,**keep)}}">Older →</a>{% endif %}</nav>{% endif %}
 </section>{% endblock %}
