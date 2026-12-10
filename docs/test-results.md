@@ -1,4 +1,18 @@
-# Verification evidence — current release, November 29, 2026
+# Verification evidence — December 9, 2026
+
+Local runs against revision `0a60baa` completed with no failures, errors or skipped tests. These results predate subsequent repository changes; they are recorded evidence, not a claim that the latest commit was retested.
+
+| Command / check | Actual result | Evidence |
+|---|---|---|
+| `.venv/bin/python -m pytest --ignore=tests/e2e -q` (SQLite) | 435 passed | [JUnit](submission-evidence/sqlite.xml) |
+| Same command with `TEST_DATABASE_URL` pointing to an isolated PostgreSQL database | 435 passed | [JUnit](submission-evidence/postgres.xml) |
+| `.venv/bin/python -m pytest tests/e2e -q` | 42 passed | [JUnit](submission-evidence/browser.xml) |
+
+Each run also used `--junitxml` to capture the linked results. The two database runs exercise the same service suite. Browser checks use synthetic camera input where applicable.
+
+---
+
+# Earlier verification — November 29, 2026
 
 Latest full run, after the bill OCR upgrade (PP-OCRv6 + PP-OCRv4 fallback, parser fixes, 24 new bill-reading tests); see bill-ocr-benchmark.md for the model benchmark. Environment: Linux x86_64, CPython 3.12.3, locked dependencies, PostgreSQL 16, Playwright 1.64.1 Chromium.
 
