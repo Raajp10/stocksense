@@ -30,7 +30,7 @@ The launcher installs the locked environment, creates `.env` with the default de
 
 A fresh clone shows the same store as the screenshots below: The Corner Café, owner Raaj Patel and staff Jamie Lee, 18 products with photos, 3 suppliers and 3 locations. Sales history is generated relative to the day you install, so dates and totals shift with the install date. The only thing not included is an optional `GEMINI_API_KEY`, which stays private in each install's `.env`. Without that key, Ask StockSense answers from store records using built-in mode.
 
-This is the requested local prototype MVP. It runs without a hosting subscription. Paid Render deployment is a future release step; its prepared configuration is retained. See [MVP scope and handoff](docs/mvp-handoff.md).
+This is the requested local prototype MVP. It runs without a hosting subscription. Paid Render deployment is a future release step; its prepared configuration is retained. See [deployment](docs/deployment.md).
 
 ## Features
 
@@ -125,7 +125,7 @@ createdb stocksense_test
 TEST_DATABASE_URL=postgresql+psycopg:///stocksense_test uv run pytest --ignore=tests/e2e -q
 ```
 
-[Actual results](docs/test-results.md) distinguish automated scanner verification from physical camera testing. GitHub Actions runs SQLite, PostgreSQL and browser checks. [Architecture](docs/architecture.md), [requirements](docs/requirements.md), [decisions](docs/decisions.md) and [release checklist](docs/release-checklist.md) explain the design and remaining external checks.
+[Actual results](docs/test-results.md) distinguish automated scanner verification from physical camera testing. GitHub Actions runs SQLite, PostgreSQL and browser checks. [Architecture](docs/architecture.md), [requirements](docs/requirements.md) and [decisions](docs/decisions.md) explain the design.
 
 ## Interface
 
@@ -153,7 +153,7 @@ SQLite and uploads live in ignored `instance/` locally. Set `DATABASE_URL` for P
 
 One store per user, whole-number units, custom product-type QR codes, full order receipts, no payments, fractional weights, returns, recipes, lot/expiry automation, supplier API or online manufacturer barcode database (barcodes are linked to products by the owner). Recorded sales can understate demand during stockouts. The formula is deterministic arithmetic, not learned forecasting. A new token for the same physical delivery cannot always be detected as a duplicate. Ask StockSense provides optional model-assisted read-only Q&A. Supplier email and PDF purchase orders remain future work.
 
-Course deliverables include an executable application, public repository, a PDF report of at least 20 pages, and an in-class demonstration on December 9. Submission is December 13 by 11:59 p.m.; confirm the LMS timezone and demonstration timing. See [report](docs/StockSense_Report.pdf) and [AI disclosure](docs/ai-usage.md).
+Course deliverables include an executable application, public repository, a PDF report of at least 20 pages, and an in-class demonstration on December 9. Submission is December 13 by 11:59 p.m.; confirm the LMS timezone and demonstration timing. See the [report](docs/StockSense_Report.pdf), the [project proposal](docs/Project_Proposal.pptx) and the [AI disclosure](docs/ai-usage.md).
 
 For an earlier incorrect receipt, open its record and choose **Re-read saved source with local ML**. This prepares a new editable draft without changing inventory. **Reverse incorrect receipt** previews the exact original movements and requires explicit confirmation; it appends compensating movements and preserves history. Receive a replacement only after the original receipt is reversed.
 
