@@ -22,6 +22,7 @@ def fmt_date(value):
 
 
 def local(dt, zone):
+    """Convert an order timestamp to the store’s local time."""
     return dt.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone))
 
 
@@ -75,6 +76,7 @@ def last_activity(order):
 
 
 def outstanding(order):
+    """Count units on this order that have not been received or cancelled."""
     return sum(i.outstanding for i in order.items)
 
 
@@ -95,6 +97,7 @@ def next_action(order, status, owner):
 
 
 def estimate_note(t):
+    """Explain which costs or charges are missing from an estimate."""
     if t["missing"]:
         return f"{t['missing']} item{'s' if t['missing'] != 1 else ''} without a cost"
     return "Estimated · excludes tax" + (" & shipping" if t["shipping"] is None else " · includes shipping")

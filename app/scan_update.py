@@ -18,6 +18,7 @@ scanner = Blueprint('scanner', __name__)
 
 
 def _page(product_id=None, action=None, form=None, **extra):
+    """Render the scan page with its current search and action state."""
     state = product_state(current_user.store_id, product_id) if product_id else {}
     allowed = actions_for(state['product']) if state else ACTIONS
     action = action if action in allowed else None
@@ -76,6 +77,7 @@ def scan_page():
 @scanner.route('/scan/review', methods=['GET', 'POST'])
 @login_required
 def review():
+    """Build a scan review before an inventory action is committed."""
     if request.method == 'GET':
         signed = request.args.get('review', '')
         try:
@@ -104,6 +106,7 @@ def review():
 
 
 def _confirm_response(url, status=200):
+    """Create the response shown after a scan update is confirmed."""
     if request.accept_mimetypes.best == 'application/json':
         return jsonify(url=url), status
     return redirect(url, code=303)
@@ -112,6 +115,7 @@ def _confirm_response(url, status=200):
 @scanner.post('/scan/confirm')
 @login_required
 def confirm():
+    """Validate and commit the reviewed scan action once."""
     signed = request.form.get('review', '')
     try:
         result = confirm_review(current_user, signed)
@@ -135,6 +139,7 @@ def confirm():
 @scanner.get('/scan/status/<token>')
 @login_required
 def status(token):
+    """Report whether a scan update was already committed."""
     if not re.fullmatch(r'[a-f0-9]{32}', token):
         abort(404)
     op = db.session.scalar(select(Operation).where(Operation.store_id == current_user.store_id,
@@ -149,6 +154,7 @@ def status(token):
 @scanner.get('/scan/transactions/<int:ident>')
 @login_required
 def transaction(ident):
+    """Show a previously recorded scan transaction."""
     op = db.session.scalar(select(Operation).where(Operation.store_id == current_user.store_id, Operation.id == ident))
     sales_record = op is not None and op.kind in ('sale', 'refund')
     if not op or (current_user.role != 'owner' and op.actor_id != current_user.id and not (sales_record and can(current_user, 'sales'))):

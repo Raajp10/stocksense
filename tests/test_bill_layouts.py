@@ -9,6 +9,7 @@ BILLS = Path(__file__).parent / 'fixtures' / 'bills'
 
 @pytest.mark.parametrize('name', ['thermal_receipt.jpg', 'handwritten_bill.jpg', 'native_invoice.pdf'])
 def test_local_reader_handles_varied_bills(name):
+    """Verify local reader handles varied bills."""
     want = json.loads((BILLS / (Path(name).stem + '.json')).read_text())
     data = parse_text(extract_document((BILLS / name).read_bytes(), name))
     assert [(l['quantity'], l['cost']) for l in data['lines']] == [(str(i['quantity']), i['cost']) for i in want['items']]
@@ -25,17 +26,20 @@ TAX_LABEL_LOST = ('Supplier: Sunrise Bakery\nInvoice: 292\nCASH MEMO\nHem\tQty\t
 
 
 def test_lone_amount_that_closes_the_gap_is_read_as_tax():
+    """Verify lone amount that closes the gap is read as tax."""
     data = parse_text(TAX_LABEL_LOST)
     assert data['metadata']['tax'] == '8.57' and data['metadata']['total'] == '130.97'
     assert len(data['lines']) == 3 and data['validation']['balanced']
 
 
 def test_lone_amount_that_does_not_close_the_gap_is_not_tax():
+    """Verify lone amount that does not close the gap is not tax."""
     data = parse_text(TAX_LABEL_LOST.replace('\n8.57\n', '\n8.12\n'))
     assert data['metadata']['tax'] == '' and not data['validation']['balanced']
 
 
 def test_demo_tax_bill_photo_balances_and_a_misread_quantity_is_blocked():
+    """Verify demo tax bill photo balances and a misread quantity is blocked."""
     from app.services.document_checks import inspect_document
     photo = Path(__file__).parents[1] / 'DEMO' / 'bills' / '4_tricky_handwritten_with_tax.jpg'
     data = parse_text(extract_document(photo.read_bytes(), photo.name))

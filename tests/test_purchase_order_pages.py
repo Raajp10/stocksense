@@ -15,16 +15,19 @@ def store_today():
 
 
 def login(client, who='owner'):
+    """Authenticate the browser or test client as the chosen user."""
     return client.post('/login', data={'email':f'{who}@test.test','password':'test-password'})
 
 
 def create_manual(client):
+    """Create a manual purchase-order draft through HTTP."""
     response=client.post('/orders/new',data={'supplier_id':'1','product_id':'1','destination_id':'2','quantity':'7'})
     assert response.status_code==302
     return int(response.location.rstrip('/').split('/')[-1])
 
 
 def test_manual_review_latest_edit_export_and_receipt(app, client):
+    """Verify manual review latest edit export and receipt."""
     login(client)
     initial=quantity(1,1,2)
     oid=create_manual(client)
@@ -70,6 +73,7 @@ def test_manual_review_latest_edit_export_and_receipt(app, client):
 
 
 def test_stale_approval_and_staff_scope(app,client):
+    """Verify stale approval and staff scope."""
     login(client)
     oid=create_manual(client)
     order=db.session.get(PurchaseOrder,oid)
@@ -91,6 +95,7 @@ def test_stale_approval_and_staff_scope(app,client):
 
 
 def test_add_remove_duplicate_and_mark_ordered(app,client):
+    """Verify add remove duplicate and mark ordered."""
     from app.models import Product
     login(client)
     second=Product(store_id=1,supplier_id=1,sku='TEA-002',name='Tea',cost_cents=100,price_cents=200)

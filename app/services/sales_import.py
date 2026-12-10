@@ -48,6 +48,7 @@ DATE_FORMATS = ('%Y-%m-%d', '%m/%d/%Y', '%m/%d/%y', '%d.%m.%Y', '%b %d, %Y', '%B
 
 
 def _date(value, today):
+    """Parse a date from imported sales data."""
     if value in (None, ''):
         return today
     if isinstance(value, datetime):
@@ -193,6 +194,7 @@ def line_amount(line, qty=None):
 
 
 def discount_share(line, qty):
+    """Allocate an order-level discount to this sale line."""
     full = int(line['quantity'])
     return int(line.get('discount_cents') or 0) * qty // full if full else 0
 

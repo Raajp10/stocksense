@@ -13,6 +13,7 @@ depends_on = None
 
 
 def upgrade():
+    """Apply the sales usage refunds access encryption schema changes."""
     bind = op.get_bind()
     op.add_column('product', sa.Column('usage', sa.String(10), nullable=False, server_default='sold'))
     op.add_column('sale', sa.Column('discount_cents', sa.Integer(), nullable=False, server_default='0'))
@@ -66,6 +67,7 @@ def upgrade():
 
 def downgrade():
     # Values stay encrypted after a downgrade; decrypt first with the app if you need plain text again.
+    """Reverse the sales usage refunds access encryption schema changes."""
     op.drop_table('sale_refund')
     op.drop_index('uq_sale_store_id', 'sale')
     for table, column in (('user', 'permissions'), ('sale', 'source'), ('sale', 'discount_cents'), ('product', 'usage')):

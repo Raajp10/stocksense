@@ -11,6 +11,7 @@ from app.services.inventory import quantity, reconciliation
 
 
 def base_form(**extra):
+    """Build the product form with valid default fields."""
     form = {'name': 'Green tea 20 bags', 'sku': 'TEA-20', 'category': 'Dairy alternatives', 'unit': 'unit', 'supplier_id': '1',
             'reorder_level': '2', 'cost': '1.00', 'price': '2.50', 'description': '', 'opening_quantity': '0', 'token': 'tok-' + 'x' * 20}
     form.update(extra)
@@ -18,16 +19,19 @@ def base_form(**extra):
 
 
 def png(color='green'):
+    """Generate a small PNG logo fixture."""
     buffer = BytesIO(); Image.new('RGB', (120, 90), color).save(buffer, 'PNG'); buffer.seek(0)
     return buffer
 
 
 def test_location_view_lists_only_its_products_with_quantity_there(signed_in):
+    """Verify location view lists only its products with quantity there."""
     page = signed_in.get('/products?location=1').get_data(as_text=True)
     assert 'Products at A-02' in page and '3 at A-02' in page  # Oat milk: 3 on the shelf, 5 in the backroom
 
 
 def test_location_with_nothing_stored_says_so(app, signed_in):
+    """Verify location with nothing stored says so."""
     from app.models import Location
     with app.app_context():
         loc = Location(store_id=1, code='Z-09', name='Empty bay', kind='general'); db.session.add(loc); db.session.commit(); ident = loc.id
@@ -36,6 +40,7 @@ def test_location_with_nothing_stored_says_so(app, signed_in):
 
 
 def test_search_tolerates_one_typo_and_says_when_nothing_matches(signed_in):
+    """Verify search tolerates one typo and says when nothing matches."""
     page = signed_in.get('/products?q=mlik').get_data(as_text=True)
     assert 'Oat milk' in page and 'Showing close matches' in page
     page = signed_in.get('/products?q=zzzz').get_data(as_text=True)
@@ -46,6 +51,7 @@ def test_search_tolerates_one_typo_and_says_when_nothing_matches(signed_in):
 
 
 def test_new_category_unit_and_supplier_are_created_from_the_form(app, signed_in):
+    """Verify new category unit and supplier are created from the form."""
     form = base_form(category='__new__', category_new='Tea', unit='__new__', unit_new='tin', supplier_id='__new__',
                      supplier_new='Leaf Traders', supplier_new_email='hi@leaf.example')
     response = signed_in.post('/products/new', data=form)
@@ -60,11 +66,13 @@ def test_new_category_unit_and_supplier_are_created_from_the_form(app, signed_in
 
 
 def test_new_choice_needs_a_value(signed_in):
+    """Verify new choice needs a value."""
     page = signed_in.post('/products/new', data=base_form(category='__new__', category_new='')).get_data(as_text=True)
     assert 'role="alert"' in page
 
 
 def test_photo_can_be_added_from_the_form_and_replaced(app, signed_in):
+    """Verify photo can be added from the form and replaced."""
     response = signed_in.post('/products/new', data={**base_form(), 'photo': (png(), 'tea.png')}, content_type='multipart/form-data')
     assert response.status_code == 302
     with app.app_context():
@@ -79,6 +87,7 @@ def test_photo_can_be_added_from_the_form_and_replaced(app, signed_in):
 
 
 def test_barcode_lookup_existing_product_qr_and_open_food_facts(app, signed_in, monkeypatch):
+    """Verify barcode lookup existing product qr and open food facts."""
     with app.app_context():
         p = db.session.get(Product, 1); p.barcode = '4006381333931'; db.session.commit(); qr = p.qr_payload
     data = signed_in.get('/products/barcode-lookup?code=4006381333931').get_json()
@@ -94,11 +103,20 @@ def test_barcode_lookup_existing_product_qr_and_open_food_facts(app, signed_in, 
 
 
 def test_open_food_facts_parsing_and_failures(monkeypatch):
+    """Verify open food facts parsing and failures."""
     class Reply:
-        def __init__(self, body): self.body = body
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def read(self, n): return json.dumps(self.body).encode()
+        def __init__(self, body):
+            """Initialize this test helper with the supplied state."""
+            self.body = body
+        def __enter__(self):
+            """Enter this test helper’s context."""
+            return self
+        def __exit__(self, *a):
+            """Leave this test helper’s context and restore state."""
+            return False
+        def read(self, n):
+            """Read fixture data for this test."""
+            return json.dumps(self.body).encode()
     body = {'status': 1, 'product': {'product_name': 'Oat Drink', 'brands': 'Oatly,Oatly AB', 'quantity': '1 L',
                                       'categories': 'Plant-based foods, Milk substitutes, en:oat-milks'}}
     monkeypatch.setattr(product_lookup.urllib.request, 'urlopen', lambda req, timeout: Reply(body))
@@ -106,7 +124,9 @@ def test_open_food_facts_parsing_and_failures(monkeypatch):
                                                        'category': 'Plant-based foods', 'description': ''}
     monkeypatch.setattr(product_lookup.urllib.request, 'urlopen', lambda req, timeout: Reply({'status': 0}))
     assert product_lookup.lookup('7394376616037') is None
-    def offline(req, timeout): raise product_lookup.urllib.error.URLError('offline')
+    def offline(req, timeout):
+        """Simulate the product lookup service being unavailable."""
+        raise product_lookup.urllib.error.URLError('offline')
     monkeypatch.setattr(product_lookup.urllib.request, 'urlopen', offline)
     assert product_lookup.lookup('7394376616037') is None
     monkeypatch.setenv('BARCODE_LOOKUP', 'off')
@@ -114,6 +134,7 @@ def test_open_food_facts_parsing_and_failures(monkeypatch):
 
 
 def test_never_used_product_is_deleted(app, signed_in):
+    """Verify never used product is deleted."""
     signed_in.post('/products/new', data=base_form())
     with app.app_context():
         ident = db.session.query(Product).filter_by(sku='TEA-20').one().id
@@ -124,6 +145,7 @@ def test_never_used_product_is_deleted(app, signed_in):
 
 
 def test_product_with_stock_is_written_off_and_archived_keeping_history(app, signed_in):
+    """Verify product with stock is written off and archived keeping history."""
     page = signed_in.get('/products/1').get_data(as_text=True)
     assert 'Remove product' in page and 'still on hand will be written off' in page
     page = signed_in.post('/products/1/remove', data={'confirm': 'yes', 'token': 'w' * 32, 'reason': 'Discontinued'},
@@ -137,6 +159,7 @@ def test_product_with_stock_is_written_off_and_archived_keeping_history(app, sig
 
 
 def test_remove_needs_confirmation_and_is_blocked_by_open_orders(app, signed_in):
+    """Verify remove needs confirmation and is blocked by open orders."""
     page = signed_in.post('/products/1/remove', data={'token': 'a' * 32}, follow_redirects=True).get_data(as_text=True)
     assert 'Tick the box' in page
     with app.app_context():
@@ -149,6 +172,7 @@ def test_remove_needs_confirmation_and_is_blocked_by_open_orders(app, signed_in)
 
 
 def test_categories_rename_and_remove(app, signed_in):
+    """Verify categories rename and remove."""
     signed_in.post('/products/new', data=base_form(category='__new__', category_new='Tea'))
     page = signed_in.get('/categories').get_data(as_text=True)
     assert 'Tea' in page and 'Remove category' in page
@@ -164,6 +188,7 @@ def test_categories_rename_and_remove(app, signed_in):
 
 
 def test_staff_cannot_use_owner_product_tools(client):
+    """Verify staff cannot use owner product tools."""
     client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
     for path in ['/categories', '/products/barcode-lookup?code=1']:
         assert client.get(path).status_code == 403
@@ -171,12 +196,14 @@ def test_staff_cannot_use_owner_product_tools(client):
 
 
 def test_unit_words_agree_with_counts():
+    """Verify unit words agree with counts."""
     from app.services.common import units
     assert [units(97, 'unit'), units(1, 'unit'), units('1', 'carton'), units(4, 'box'), units(2, 'kg'), units(5, 'battery')] == \
         ['97 units', '1 unit', '1 carton', '4 boxes', '2 kg', '5 batteries']
 
 
 def test_label_print_options_price_code_and_copies(signed_in):
+    """Verify label print options price code and copies."""
     client = signed_in
     page = client.get('/products/1/label').get_data(as_text=True)
     assert 'Show price' in page and page.count('class="qr-label"') == 1
@@ -189,6 +216,7 @@ def test_label_print_options_price_code_and_copies(signed_in):
 
 
 def test_demo_seed_links_the_printed_barcodes():
+    """Verify demo seed links the printed barcodes."""
     import csv
     from pathlib import Path
     from app.cli import seed  # noqa: F401  (the list lives in seed; the sheet must match it)

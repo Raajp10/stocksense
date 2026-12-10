@@ -47,6 +47,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the location details schema changes."""
     with op.batch_alter_table('location_product', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_location_product_store_id'))
     op.drop_table('location_product')

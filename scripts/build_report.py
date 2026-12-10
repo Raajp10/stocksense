@@ -22,10 +22,12 @@ styles.add(ParagraphStyle(name='ReportSmall',fontName='Helvetica',fontSize=8.7,l
 
 
 def clean(text):
+    """Replace unsupported punctuation before writing the PDF report."""
     return text.translate(str.maketrans({'—':'-','–':'-','’':"'",'“':'"','”':'"','→':' -> ','↔':' <-> ','×':' x ','÷':' / ','⌈':'ceil(','⌉':')','−':'-','…':'...','·':' / '}))
 
 
 def box(d,x,y,w,h,title,lines):
+    """Draw a labeled box in the architecture diagram."""
     d.add(Rect(x,y,w,h,rx=8,fillColor=PALE,strokeColor=GREEN,strokeWidth=.7))
     d.add(String(x+w/2,y+h-19,title,fontName='Helvetica-Bold',fontSize=10,textAnchor='middle',fillColor=INK))
     for i,line in enumerate(lines):
@@ -33,6 +35,7 @@ def box(d,x,y,w,h,title,lines):
 
 
 def arrow(d,x1,y1,x2,y2):
+    """Draw a connector between architecture boxes."""
     d.add(Line(x1,y1,x2,y2,strokeColor=GREEN,strokeWidth=1))
     if x2>x1:
         pts=[x2,y2,x2-6,y2+3,x2-6,y2-3]
@@ -46,6 +49,7 @@ def arrow(d,x1,y1,x2,y2):
 
 
 def architecture():
+    """Draw the application architecture diagram."""
     d=Drawing(480,215)
     box(d,0,120,140,80,'Browser / phone',['Jinja pages / QR decoder','Bootstrap / Chart.js','Local camera frames'])
     box(d,170,120,140,80,'Flask blueprints',['Auth / catalog / inventory','Orders / reports / exports','Session and CSRF checks'])
@@ -58,6 +62,7 @@ def architecture():
 
 
 def erd():
+    """Draw the database relationship diagram."""
     d=Drawing(480,240)
     entries=[(170,180,'Store',['scope / timezone']), (0,95,'User',['store / role / active']),
         (170,95,'Product / Supplier',['SKU / cost / price / QR']), (340,95,'Location',['code / area / kind']),
@@ -72,6 +77,7 @@ def erd():
 
 
 def evidence_table():
+    """Summarize JUnit results from the saved evidence files."""
     data=[['Environment / suite','Tests','Failures','Errors','Result']]
     for filename,label in [('evidence-sqlite.xml','SQLite service + HTTP'),('evidence-postgres.xml','PostgreSQL service + HTTP'),('evidence-browser.xml','Playwright Chromium')]:
         tree=ET.parse(DOCS/filename).getroot()
@@ -84,6 +90,7 @@ def evidence_table():
 
 
 def footer(canvas,doc):
+    """Draw the report footer and page number."""
     canvas.setStrokeColor(colors.HexColor('#dce3d4'));canvas.line(48,45,A4[0]-48,45)
     canvas.setFillColor(GREEN);canvas.setFont('Helvetica',8)
     canvas.drawString(48,30,'StockSense / Raaj Patel / Software Design I')
@@ -91,6 +98,7 @@ def footer(canvas,doc):
 
 
 def main():
+    """Assemble the report or run this script’s command-line workflow."""
     source=(DOCS/'report-source.md').read_text()
     story=[]
     for number,page in enumerate(source.split('---PAGE---')):

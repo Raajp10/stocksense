@@ -6,6 +6,7 @@ from app.services.scan import resolve, clean_barcode, gtin_valid, barcode_varian
 
 
 def second_product(app):
+    """Create a second product to test barcode uniqueness."""
     with app.app_context():
         first = db.session.get(Product, 1)
         other = Product(store_id=first.store_id, supplier_id=first.supplier_id, sku='RICE-1', name='Rice 1kg')
@@ -14,11 +15,13 @@ def second_product(app):
 
 
 def link(app, product_id, code):
+    """Build a link used by the barcode test."""
     with app.app_context():
         db.session.get(Product, product_id).barcode = code; db.session.commit()
 
 
 def test_gtin_check_digits():
+    """Verify gtin check digits."""
     assert gtin_valid('4006381333931') and gtin_valid('012345678905') and gtin_valid('96385074')
     assert not gtin_valid('4006381333932')
     assert clean_barcode(' 4006381333931 ') == '4006381333931' and clean_barcode('') is None
@@ -28,6 +31,7 @@ def test_gtin_check_digits():
 
 
 def test_upc_and_ean13_forms_match_same_product(app, owner):
+    """Verify upc and ean13 forms match same product."""
     link(app, 1, '012345678905')
     with app.app_context():
         store = db.session.get(Product, 1).store_id
@@ -40,12 +44,14 @@ def test_upc_and_ean13_forms_match_same_product(app, owner):
 
 
 def test_scan_page_finds_product_by_barcode(app, owner, signed_in):
+    """Verify scan page finds product by barcode."""
     link(app, 1, '4006381333931')
     response = signed_in.post('/scan', data={'mode': 'lookup', 'code': '4006381333931'})
     assert response.status_code == 302 and response.headers['Location'].endswith('/scan?product_id=1')
 
 
 def test_owner_sets_barcode_on_product_and_duplicates_are_refused(app, owner, signed_in):
+    """Verify owner sets barcode on product and duplicates are refused."""
     with app.app_context():
         p = db.session.get(Product, 1)
         form = {'name': p.name, 'sku': p.sku, 'category': p.category, 'unit': p.unit, 'supplier_id': p.supplier_id,
@@ -62,6 +68,7 @@ def test_owner_sets_barcode_on_product_and_duplicates_are_refused(app, owner, si
 
 
 def test_archived_product_barcode_messages(app, owner, signed_in):
+    """Verify archived product barcode messages."""
     other = second_product(app); link(app, other, '4006381333931')
     with app.app_context():
         p = db.session.get(Product, other); p.archived = True; db.session.commit(); store = p.store_id
@@ -75,6 +82,7 @@ def test_archived_product_barcode_messages(app, owner, signed_in):
 
 
 def test_sku_typed_in_lower_case_is_found_only_when_unambiguous(app):
+    """Verify sku typed in lower case is found only when unambiguous."""
     other = second_product(app)
     with app.app_context():
         store = db.session.get(Product, 1).store_id

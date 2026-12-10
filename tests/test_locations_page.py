@@ -9,11 +9,13 @@ A02, B04, OTHER_STORE = 1, 2, 3
 
 
 def token():
+    """Generate a unique idempotency token for this test."""
     from uuid import uuid4
     return uuid4().hex
 
 
 def page(client, query=''):
+    """Provide the page fixture for isolated tests."""
     return client.get('/locations' + query).get_data(as_text=True)
 
 
@@ -23,6 +25,7 @@ def visible_groups(html):
 
 
 def test_first_visit_selects_every_location_and_shows_quantities(signed_in):
+    """Verify first visit selects every location and shows quantities."""
     html = page(signed_in)
     assert visible_groups(html) == [A02, B04]
     assert 'Search product, barcode, SKU, or location…' in html and 'All locations' in html and 'Clear selection' in html
@@ -33,6 +36,7 @@ def test_first_visit_selects_every_location_and_shows_quantities(signed_in):
 
 
 def test_selection_and_search_are_applied_on_the_server(signed_in):
+    """Verify selection and search are applied on the server."""
     assert visible_groups(page(signed_in, f'?loc={B04}')) == [B04]
     assert visible_groups(page(signed_in, '?loc=none')) == [] and 'Pick a location' in page(signed_in, '?loc=none')
     html = page(signed_in, f'?loc={A02}&loc={B04}&q=zzz')
@@ -41,6 +45,7 @@ def test_selection_and_search_are_applied_on_the_server(signed_in):
 
 
 def test_move_stock_keeps_store_total_and_refuses_more_than_available(signed_in):
+    """Verify move stock keeps store total and refuses more than available."""
     r = signed_in.post('/locations/stock', data={'action': 'move', 'product_id': 1, 'location_id': B04, 'destination_id': A02,
                                                  'quantity': 2, 'token': token(), 'loc': [A02, B04], 'q': 'Oat milk'})
     assert r.status_code == 302 and 'loc=1&loc=2&q=Oat+milk' in r.headers['Location']
@@ -54,6 +59,7 @@ def test_move_stock_keeps_store_total_and_refuses_more_than_available(signed_in)
 
 
 def test_add_stock_needs_a_delivery_reference_and_respects_space(signed_in):
+    """Verify add stock needs a delivery reference and respects space."""
     r = signed_in.post('/locations/stock', data={'action': 'add', 'product_id': 1, 'destination_id': A02, 'quantity': 2,
                                                  'token': token()}, follow_redirects=True)
     assert 'invoice or delivery number' in r.get_data(as_text=True) and quantity(1, 1, A02) == 3
@@ -72,6 +78,7 @@ def test_add_stock_needs_a_delivery_reference_and_respects_space(signed_in):
 
 
 def test_capacity_is_owner_only_and_blank_clears_it(app, client, signed_in):
+    """Verify capacity is owner only and blank clears it."""
     signed_in.post('/locations/capacity', data={'location_id': A02, 'slots': '4', 'product_id': 1, 'space': '6'})
     signed_in.post('/locations/capacity', data={'location_id': A02, 'slots': ''})  # slots cleared, product space kept
     assert db.session.get(Location, A02).capacity_slots is None
@@ -88,6 +95,7 @@ def test_capacity_is_owner_only_and_blank_clears_it(app, client, signed_in):
 
 
 def new_location(client, **extra):
+    """Create a location with the requested status and storage rules."""
     data = {'name': 'Dairy fridge', 'code': 'f-01', 'place_type': 'fridge', 'status': 'active',
             'description': 'Glass door', 'directions': 'Back wall', 'loc': [A02]}
     data.update(extra)
@@ -131,6 +139,7 @@ def test_verification_flow_create_assign_receive_move_archive(signed_in):
 
 
 def test_unused_location_can_be_deleted_for_good(signed_in):
+    """Verify unused location can be deleted for good."""
     new_location(signed_in, code='TMP-1')
     loc = db.session.scalar(select(Location).where(Location.code == 'TMP-1'))
     signed_in.post('/locations/plan', data={'location_id': loc.id, 'product_id': 1, 'target': '4'})
@@ -143,6 +152,7 @@ def test_unused_location_can_be_deleted_for_good(signed_in):
 
 
 def test_location_form_rules(signed_in, client):
+    """Verify location form rules."""
     r = new_location(signed_in, code='A-02', follow_redirects=True)
     r = signed_in.get('/locations')  # flash shown on next page
     assert db.session.query(Location).filter_by(store_id=1).count() == 2  # duplicate code refused
@@ -166,6 +176,7 @@ def test_location_form_rules(signed_in, client):
 
 
 def test_stale_stock_is_refused(signed_in):
+    """Verify stale stock is refused."""
     r = signed_in.post('/locations/stock', data={'action': 'move', 'product_id': 1, 'location_id': B04, 'destination_id': A02,
                                                  'quantity': 1, 'expected_from': '9', 'expected_to': '3', 'token': token()},
                        follow_redirects=True)
@@ -174,6 +185,7 @@ def test_stale_stock_is_refused(signed_in):
 
 
 def test_count_and_refill(signed_in, client):
+    """Verify count and refill."""
     r = signed_in.post('/locations/stock', data={'action': 'count', 'product_id': 1, 'location_id': A02, 'counted': '3',
                                                  'token': token()}, follow_redirects=True)
     assert 'Count matches' in r.get_data(as_text=True) and db.session.query(StockCountRequest).count() == 0
@@ -197,6 +209,7 @@ def test_count_and_refill(signed_in, client):
 
 
 def test_slots_override_is_owner_only(signed_in, client):
+    """Verify slots override is owner only."""
     new_location(signed_in, code='S-2', place_type='shelf')
     shelf = db.session.scalar(select(Location).where(Location.code == 'S-2'))
     signed_in.post('/locations/capacity', data={'location_id': shelf.id, 'slots': '1'})
@@ -212,6 +225,7 @@ def test_slots_override_is_owner_only(signed_in, client):
 
 
 def test_undo_move_and_unavailable_blocks_sales(signed_in):
+    """Verify undo move and unavailable blocks sales."""
     signed_in.post('/locations/stock', data={'action': 'move', 'product_id': 1, 'location_id': B04, 'destination_id': A02,
                                              'quantity': 2, 'token': token()})
     op = db.session.scalar(select(StockMovement.operation_id).order_by(StockMovement.id.desc()))
@@ -233,6 +247,7 @@ def test_undo_move_and_unavailable_blocks_sales(signed_in):
 
 
 def test_location_qr_label_and_scan(signed_in):
+    """Verify location qr label and scan."""
     assert 'Print a location label' in signed_in.get(f'/locations/{A02}/label').get_data(as_text=True)
     assert signed_in.get(f'/locations/{A02}/qr.png').mimetype == 'image/png'
     r = signed_in.post('/scan?mode=lookup', data={'code': f'stocksense:v1:location:{A02}'})
@@ -242,6 +257,7 @@ def test_location_qr_label_and_scan(signed_in):
 
 
 def test_storage_suitability_is_flagged(signed_in):
+    """Verify storage suitability is flagged."""
     from app.models import Product
     db.session.get(Product, 1).storage = 'chilled'; db.session.commit()
     html = page(signed_in)

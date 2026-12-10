@@ -19,11 +19,14 @@ from app.services.reporting import report
 from app.routes import csv_safe
 
 
-def token(): return uuid4().hex
+def token():
+    """Generate a unique idempotency token for this test."""
+    return uuid4().hex
 
 
 def business_today():
     # Fixtures must use the store calendar, even when the CI host uses UTC.
+    """Return today in the store’s configured time zone."""
     return datetime.now(ZoneInfo("America/Chicago")).date()
 
 
@@ -32,12 +35,14 @@ def business_today():
  ((0,14,5,10,3,0),(0,10,7)),((0,0,5,10,3,0),(0,10,7)),
  ((1,14,5,0,0,0),(1/14,1,1)),((0,14,5,5,5,0),(0,5,0))])
 def test_reorder_arithmetic(args,expected):
+    """Verify reorder arithmetic."""
     result=calculate(*args)
     assert (result['average'],result['target'],result['suggested'])==expected
     if not args[0]: assert result['days_remaining'] is None
 
 
 def test_demo_sequence_and_duplicate(app,owner,product):
+    """Verify demo sequence and duplicate."""
     payload=dict(product_id=product.id,location_id=1,quantity=2)
     key=token()
     execute(owner,'sale',payload,key)
@@ -63,6 +68,7 @@ def test_demo_sequence_and_duplicate(app,owner,product):
  ('sale',dict(product_id=1,location_id=1,quantity='1.5')),
  ('receipt',dict(product_id=1,location_id=1,quantity=1,reason=''))])
 def test_invalid_operations_rollback(app,owner,kind,payload):
+    """Verify invalid operations rollback."""
     count=db.session.scalar(select(func.count()).select_from(Operation))
     with pytest.raises(DomainError): execute(owner,kind,payload,token())
     assert quantity(1,1)==8
@@ -71,9 +77,11 @@ def test_invalid_operations_rollback(app,owner,kind,payload):
 
 
 def test_transfer_failure_rolls_back_both_legs(app,owner,monkeypatch):
+    """Verify transfer failure rolls back both legs."""
     import app.services.inventory as inventory
     original=inventory.move
     def fail_second(actor,op,product,location,delta,reason,kind=None):
+        """Simulate a failure in the second stock operation."""
         if delta>0: raise RuntimeError('Injected failure')
         original(actor,op,product,location,delta,reason,kind)
     monkeypatch.setattr(inventory,'move',fail_second)
@@ -83,6 +91,7 @@ def test_transfer_failure_rolls_back_both_legs(app,owner,monkeypatch):
 
 
 def test_stale_count_and_success(app,owner):
+    """Verify stale count and success."""
     count=submit_count(owner,1,1,2,'Damaged carton found')
     execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),token())
     with pytest.raises(DomainError,match='Stock changed'): execute(owner,'adjustment',dict(count_id=count.id),token())
@@ -92,6 +101,7 @@ def test_stale_count_and_success(app,owner):
 
 
 def test_staff_cannot_adjust_or_open(app):
+    """Verify staff cannot adjust or open."""
     staff=db.session.get(User,2)
     with pytest.raises(DomainError): execute(staff,'opening',dict(product_id=1,location_id=1,quantity=5),token())
     count=submit_count(staff,1,1,0,'Counted empty')
@@ -99,7 +109,9 @@ def test_staff_cannot_adjust_or_open(app):
 
 
 def test_concurrent_sales_never_negative(app):
+    """Verify concurrent sales never negative."""
     def sell(_):
+        """Record a sale to prepare test stock or sales history."""
         with app.app_context():
             actor=db.session.get(User,1)
             try:
@@ -117,7 +129,9 @@ def test_concurrent_sales_never_negative(app):
 
 
 def test_concurrent_transfers(app):
+    """Verify concurrent transfers."""
     def transfer(_):
+        """Record a stock transfer for this test."""
         with app.app_context():
             try:
                 execute(db.session.get(User,1),'transfer',dict(product_id=1,location_id=2,destination_id=1,quantity=4),token())
@@ -132,6 +146,7 @@ def test_concurrent_transfers(app):
 
 
 def make_history(owner,product,today):
+    """Create history for this test or script."""
     product.created_at=utc_bounds(today-timedelta(days=40),today,'America/Chicago')[0]
     execute(owner,'receipt',dict(product_id=1,location_id=2,quantity=84,reason='History fixture'),token())
     for day in range(14,0,-1):
@@ -142,6 +157,7 @@ def make_history(owner,product,today):
 
 
 def test_completed_day_window_and_new_product(app,owner,product):
+    """Verify completed day window and new product."""
     today=business_today()
     make_history(owner,product,today)
     row=recommendations(1,today)[0]
@@ -154,6 +170,7 @@ def test_completed_day_window_and_new_product(app,owner,product):
 
 
 def test_order_lifecycle_full_receipt_and_incoming(app,owner,product):
+    """Verify order lifecycle full receipt and incoming."""
     make_history(owner,product,business_today())
     ids=create_drafts(owner,2,{1})
     order=db.session.get(PurchaseOrder,ids[0])
@@ -169,6 +186,7 @@ def test_order_lifecycle_full_receipt_and_incoming(app,owner,product):
 
 
 def test_duplicate_draft_refused_and_approval_recomputed(app,owner,product):
+    """Verify duplicate draft refused and approval recomputed."""
     make_history(owner,product,business_today())
     first=create_drafts(owner,2,{1})[0]
     with pytest.raises(DomainError,match='already on draft order #'): create_drafts(owner,2,{1})
@@ -182,6 +200,7 @@ def test_duplicate_draft_refused_and_approval_recomputed(app,owner,product):
 
 
 def test_receipt_failure_rolls_back_all_lines(app,owner,product,monkeypatch):
+    """Verify receipt failure rolls back all lines."""
     p=Product(store_id=1,supplier_id=1,sku='SECOND',name='Second',reorder_level=10,created_at=now()-timedelta(days=30))
     db.session.add(p);db.session.commit()
     product.reorder_level=20;db.session.commit()
@@ -189,6 +208,7 @@ def test_receipt_failure_rolls_back_all_lines(app,owner,product,monkeypatch):
     import app.services.inventory as inventory
     original=inventory.move
     def fail(actor,op,product,location,delta,reason,kind=None):
+        """Simulate the backend failure expected by this test."""
         if product.sku=='SECOND': raise RuntimeError('Injected receipt failure')
         original(actor,op,product,location,delta,reason,kind)
     monkeypatch.setattr(inventory,'move',fail)
@@ -199,6 +219,7 @@ def test_receipt_failure_rolls_back_all_lines(app,owner,product,monkeypatch):
 
 
 def test_transfer_does_not_change_sales_or_reorder(app,owner):
+    """Verify transfer does not change sales or reorder."""
     before=recommendations(1)[0]
     assert shelf_refills(1)[0]['suggested']==2
     execute(owner,'transfer',dict(product_id=1,location_id=2,destination_id=1,quantity=2),token())
@@ -208,6 +229,7 @@ def test_transfer_does_not_change_sales_or_reorder(app,owner):
 
 
 def test_qr_store_scoping_and_stability(app,product):
+    """Verify qr store scoping and stability."""
     payload=product.qr_payload
     product.name='Changed';product.price_cents=999;db.session.commit()
     assert resolve(1,payload).id==product.id
@@ -217,6 +239,7 @@ def test_qr_store_scoping_and_stability(app,product):
 
 
 def test_image_validation_and_normalization(app):
+    """Verify image validation and normalization."""
     image=Image.new('RGB',(1600,400),'red');data=BytesIO();image.save(data,'PNG');data.seek(0)
     key=save_image(data)
     from pathlib import Path
@@ -229,10 +252,13 @@ def test_image_validation_and_normalization(app):
 
 
 @pytest.mark.parametrize('text',['=HYPERLINK("x")',' +SUM(A1)','-1+2','@cmd','\tformula','\rformula','\nformula'])
-def test_csv_formula_neutralization(text): assert csv_safe(text).startswith("'")
+def test_csv_formula_neutralization(text):
+    """Verify csv formula neutralization."""
+    assert csv_safe(text).startswith("'")
 
 
 def test_report_snapshot_zero_sales_and_dst(app,owner,product):
+    """Verify report snapshot zero sales and dst."""
     execute(owner,'sale',dict(product_id=1,location_id=1,quantity=2),token())
     product.price_cents=999;db.session.commit()
     result=report(1)
@@ -246,6 +272,7 @@ def test_report_snapshot_zero_sales_and_dst(app,owner,product):
 
 
 def test_order_edit_cancel_snapshot_and_grouping(app,owner,product):
+    """Verify order edit cancel snapshot and grouping."""
     product.reorder_level=30
     extra_supplier=Supplier(store_id=1,name='Second Supplier')
     db.session.add(extra_supplier);db.session.flush()
@@ -268,6 +295,7 @@ def test_order_edit_cancel_snapshot_and_grouping(app,owner,product):
 
 
 def test_composite_foreign_key_rejects_cross_store_balance(app):
+    """Verify composite foreign key rejects cross store balance."""
     from sqlalchemy.exc import IntegrityError
     db.session.add(StockBalance(store_id=1,product_id=2,location_id=1,quantity=1))
     with pytest.raises(IntegrityError): db.session.commit()
@@ -276,6 +304,7 @@ def test_composite_foreign_key_rejects_cross_store_balance(app):
 
 
 def test_slowest_includes_zero_sale_product(app):
+    """Verify slowest includes zero sale product."""
     p=Product(store_id=1,supplier_id=1,sku='ZERO',name='Never sold',created_at=now()-timedelta(days=20))
     db.session.add(p);db.session.commit()
     result=report(1)
@@ -283,6 +312,7 @@ def test_slowest_includes_zero_sale_product(app):
 
 
 def test_completed_window_excludes_chicago_today_after_utc_midnight(app,owner,product):
+    """Verify completed window excludes chicago today after utc midnight."""
     today=date(2026,10,29)
     make_history(owner,product,today)
     result=execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),token())

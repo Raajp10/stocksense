@@ -36,6 +36,7 @@ def identify(store_id, code):
 
 
 def product_state(store_id, product_id):
+    """Gather current product and location stock for a scan."""
     product = scoped(Product, whole(product_id, 1), store_id, True)
     balances = {b.location_id: b for b in db.session.scalars(select(StockBalance).where(
         StockBalance.store_id == store_id, StockBalance.product_id == product.id))}
@@ -52,10 +53,12 @@ def product_state(store_id, product_id):
 
 
 def _serializer():
+    """Create the signer for scan review tokens."""
     return URLSafeTimedSerializer(current_app.secret_key, salt='scan-update-review-v1')
 
 
 def read_review(actor, signed, max_age=1800):
+    """Validate and decode a signed scan review."""
     try:
         review = _serializer().loads(signed, max_age=max_age)
     except SignatureExpired as exc:
@@ -68,6 +71,7 @@ def read_review(actor, signed, max_age=1800):
 
 
 def _validate(actor, kind, payload):
+    """Recheck the reviewed inventory action before it is committed."""
     if kind not in ACTIONS:
         raise DomainError('Choose Sell, Used in store, Receive, Move or Waste.')
     p = scoped(Product, payload['product_id'], actor.store_id, True)
@@ -104,6 +108,7 @@ def _validate(actor, kind, payload):
 
 
 def build_review(actor, kind, form):
+    """Build a signed preview of the requested scan update."""
     if kind not in ACTIONS:
         raise DomainError('Choose a stock action.')
     reason = str(form.get('reason', '')).strip()

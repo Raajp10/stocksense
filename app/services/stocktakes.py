@@ -44,6 +44,7 @@ def accessible(session, actor):
 
 
 def _last_move(store_id, product_id, location_id):
+    """Find the latest stock movement relevant to this count row."""
     return db.session.scalar(select(func.max(StockMovement.id)).where(
         StockMovement.store_id == store_id, StockMovement.product_id == product_id,
         StockMovement.location_id == location_id)) or 0
@@ -58,6 +59,7 @@ def _snapshot(line):
 
 
 def _clear_count(line, status='open'):
+    """Reset an observation while preserving its audit history."""
     line.counted_quantity = None
     line.counted_at = line.counted_by = line.count_version = line.count_movement_id = None
     line.skip_reason = ''
@@ -257,6 +259,7 @@ def add_found_product(actor, ident, product_id, location_id, revision):
 
 
 def movements_between(store_id, line, after_id, upto_id=None):
+    """List ledger movements that happened during the counting window."""
     q = select(StockMovement).where(StockMovement.store_id == store_id, StockMovement.product_id == line.product_id,
                                     StockMovement.location_id == line.location_id, StockMovement.id > (after_id or 0))
     if upto_id is not None:
@@ -344,6 +347,7 @@ def review_action(actor, ident, action, reason='', revision=None, line_ids=None,
 
 
 def _finish(session, actor, leave_unchanged, reason=''):
+    """Mark a review complete once every row is resolved."""
     stamp = now()
     left = [l for l in session.lines if l.row_status == 'counted' and l.counted_quantity != l.expected_quantity]
     if left and not leave_unchanged:

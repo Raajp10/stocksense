@@ -13,6 +13,7 @@ from app.services.inventory import execute
 
 @pytest.fixture
 def app(tmp_path):
+    """Provide the app fixture for isolated tests."""
     url=os.getenv('TEST_DATABASE_URL',f'sqlite:///{tmp_path / "test.db"}')
     application=create_app(dict(TESTING=True,SECRET_KEY='test-only-secret',SQLALCHEMY_DATABASE_URI=url,
         UPLOAD_DIR=str(tmp_path/'uploads'),WTF_CSRF_ENABLED=False,ASK_PROVIDER='builtin'))
@@ -46,21 +47,25 @@ def app(tmp_path):
 
 @pytest.fixture
 def client(app):
+    """Provide the client fixture for isolated tests."""
     return app.test_client()
 
 
 @pytest.fixture
 def owner(app):
+    """Provide the owner fixture for isolated tests."""
     return db.session.scalar(select(User).where(User.email=='owner@test.test'))
 
 
 @pytest.fixture
 def product(app):
+    """Provide the product fixture for isolated tests."""
     return db.session.scalar(select(Product).where(Product.store_id==1))
 
 
 @pytest.fixture
 def signed_in(client):
+    """Provide the signed in fixture for isolated tests."""
     response=client.post('/login',data={'email':'owner@test.test','password':'test-password'})
     assert response.status_code==302
     return client

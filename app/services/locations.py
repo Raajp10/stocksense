@@ -32,6 +32,7 @@ def place_type(loc):
 
 
 def type_label(loc):
+    """Return a readable label for this location type."""
     return PLACE_TYPES[place_type(loc)][0]
 
 
@@ -200,6 +201,7 @@ def set_plan(store_id, location_id, product_id, minimum=None, target=None, slots
 
 
 def _active(store_id, location_id):
+    """Check whether the location is active and usable."""
     loc = db.session.scalar(select(Location).where(Location.store_id == store_id, Location.id == location_id,
                                                    Location.archived.is_(False)))
     if not loc:
@@ -208,6 +210,7 @@ def _active(store_id, location_id):
 
 
 def _product(store_id, product_id):
+    """Load a store-scoped product for the location plan."""
     product = db.session.scalar(select(Product).where(Product.store_id == store_id, Product.id == product_id,
                                                       Product.archived.is_(False)))
     if not product:

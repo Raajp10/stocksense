@@ -33,6 +33,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the purchasing details schema changes."""
     with op.batch_alter_table('purchase_order_item', schema=None,
                               table_args=(sa.CheckConstraint("quantity > 0 AND cost_cents >= 0"),)) as batch_op:
         batch_op.drop_column('cancelled_quantity')

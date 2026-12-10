@@ -20,6 +20,7 @@ EXPECTED=[('OAT-001','Oat Milk 1L','12','3.50','42.00'),('RIC-002','Rice 1kg','8
 
 
 def test_actual_failed_invoice_image_extracts_exact_fields_with_local_ml():
+    """Verify actual failed invoice image extracts exact fields with local ml."""
     text=extract_document(FIXTURE.read_bytes(),FIXTURE.name)
     data=parse_text(text)
     assert [(r['sku'],r['name'],r['quantity'],r['cost'],r['source_total']) for r in data['lines']]==EXPECTED
@@ -33,6 +34,7 @@ def test_actual_failed_invoice_image_extracts_exact_fields_with_local_ml():
 
 @pytest.mark.parametrize('scale,angle',[(.75,0),(1,3)])
 def test_invoice_layout_handles_resize_and_mild_tilt(scale,angle):
+    """Verify invoice layout handles resize and mild tilt."""
     with Image.open(FIXTURE) as image:
         image=image.resize((int(image.width*scale),int(image.height*scale)))
         if angle: image=image.rotate(angle,expand=True,fillcolor='white')
@@ -43,12 +45,14 @@ def test_invoice_layout_handles_resize_and_mild_tilt(scale,angle):
 
 
 def test_delivery_fee_cannot_become_an_inventory_product():
+    """Verify delivery fee cannot become an inventory product."""
     data=parse_text('Supplier: Midwest Demo Supplies\nInvoice: TEST-1042\nDelivery: $0.00\nTOTAL: $90.00')
     assert data['lines']==[]
     assert data['validation']['errors']
 
 
 def test_wrong_line_and_document_totals_are_blocking_errors():
+    """Verify wrong line and document totals are blocking errors."""
     result=inspect_document({'supplier_name':'Midwest','subtotal':'90.00','total':'90.00'},
         [{'name':'Delivery:','quantity':13,'cost_cents':0}])
     assert result['errors'] and not result['balanced']
@@ -58,6 +62,7 @@ def test_wrong_line_and_document_totals_are_blocking_errors():
 
 
 def test_cannot_save_a_zero_cost_misread_as_a_90_dollar_receipt(app,owner):
+    """Verify cannot save a zero cost misread as a 90 dollar receipt."""
     text='Supplier: Midwest Demo Supplies\nInvoice: TEST-1042\nDescription,Qty,Unit cost\nDelivery,13,0.00\nTotal: 90.00'
     draft,_=create_import(owner,text,'broken.txt')
     form=MultiDict({'version':'0','supplier_name':'Midwest Demo Supplies','currency':'USD','reference':'TEST-1042',
@@ -68,6 +73,7 @@ def test_cannot_save_a_zero_cost_misread_as_a_90_dollar_receipt(app,owner):
 
 
 def test_reviewed_legacy_bad_totals_cannot_bypass_finalization(app,owner):
+    """Verify reviewed legacy bad totals cannot bypass finalization."""
     draft,_=create_import(owner,'Supplier: Midwest Demo Supplies\nOat milk 13 0.00','old.txt')
     draft.status='reviewed'
     draft.data={'metadata':{'supplier_name':'Midwest Demo Supplies','subtotal':'90.00','total':'90.00'},
@@ -79,6 +85,7 @@ def test_reviewed_legacy_bad_totals_cannot_bypass_finalization(app,owner):
 
 
 def test_reversal_appends_once_and_preserves_original_receipt(app,owner):
+    """Verify reversal appends once and preserves original receipt."""
     from test_business_workflows import ready_import
     draft=ready_import(owner)
     execute(owner,'document_receipt',{'draft_id':draft.id,'version':draft.version},uuid4().hex)
@@ -95,6 +102,7 @@ def test_reversal_appends_once_and_preserves_original_receipt(app,owner):
 
 
 def test_staff_cannot_reverse_a_receipt(app,owner):
+    """Verify staff cannot reverse a receipt."""
     from test_business_workflows import ready_import
     draft=ready_import(owner)
     execute(owner,'document_receipt',{'draft_id':draft.id,'version':draft.version},uuid4().hex)
@@ -103,6 +111,7 @@ def test_staff_cannot_reverse_a_receipt(app,owner):
 
 
 def test_reread_saved_failed_image_prepares_corrected_draft_only(app,owner,signed_in):
+    """Verify reread saved failed image prepares corrected draft only."""
     from flask import current_app
     directory=Path(current_app.config['UPLOAD_DIR'])/'documents';directory.mkdir()
     (directory/'failed.jpg').write_bytes(FIXTURE.read_bytes())
@@ -121,6 +130,7 @@ def test_reread_saved_failed_image_prepares_corrected_draft_only(app,owner,signe
 
 
 def test_replacement_requires_reversal_and_releases_invoice_reference(app,owner):
+    """Verify replacement requires reversal and releases invoice reference."""
     from test_business_workflows import ready_import,TEXT,review_form
     old=ready_import(owner)
     execute(owner,'document_receipt',{'draft_id':old.id,'version':old.version},uuid4().hex)
@@ -140,6 +150,7 @@ def test_replacement_requires_reversal_and_releases_invoice_reference(app,owner)
 
 
 def test_reversal_with_missing_stock_rolls_back_every_line(app,owner):
+    """Verify reversal with missing stock rolls back every line."""
     from test_business_workflows import ready_import
     draft=ready_import(owner)
     execute(owner,'document_receipt',{'draft_id':draft.id,'version':draft.version},uuid4().hex)
@@ -153,6 +164,7 @@ def test_reversal_with_missing_stock_rolls_back_every_line(app,owner):
 
 
 def test_actual_invoice_scanned_pdf_preserves_table():
+    """Verify actual invoice scanned pdf preserves table."""
     with Image.open(FIXTURE) as image:
         buffer=BytesIO();image.convert('RGB').save(buffer,'PDF',resolution=120)
     data=parse_text(extract_document(buffer.getvalue(),'invoice.pdf'))
@@ -161,6 +173,7 @@ def test_actual_invoice_scanned_pdf_preserves_table():
 
 
 def test_native_pdf_multicolumn_fields_and_table():
+    """Verify native pdf multicolumn fields and table."""
     from reportlab.pdfgen.canvas import Canvas
     buffer=BytesIO();canvas=Canvas(buffer,pagesize=(700,850))
     for x,y,text in [(30,800,'Supplier:'),(420,800,'Invoice:'),(30,780,'Midwest Demo Supplies'),(420,780,'TEST-1042'),

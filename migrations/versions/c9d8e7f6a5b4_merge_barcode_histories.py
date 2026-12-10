@@ -5,7 +5,9 @@ branch_labels=None
 depends_on=None
 
 def upgrade():
+    """Apply the merge barcode histories schema changes."""
     pass
 
 def downgrade():
+    """Reverse the merge barcode histories schema changes."""
     pass

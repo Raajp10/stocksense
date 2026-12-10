@@ -7,17 +7,20 @@ from app.services.ask import answer, local_plan, date_range
 
 
 def test_missing_spaces_and_period():
+    """Verify missing spaces and period."""
     plan=local_plan('showlowstock fromlast20days',today=date(2026,12,7))
     assert plan['tool']=='low_stock'
     assert date_range(plan,date(2026,12,7))==(date(2026,11,18),date(2026,12,7))
 
 
 def test_greeting_without_model(app,owner,monkeypatch):
+    """Verify greeting without model."""
     monkeypatch.setattr('app.services.rag.grounded_selection',lambda *a: (_ for _ in ()).throw(AssertionError()))
     assert answer(owner,'hi')['title'].startswith('Hello!')
 
 
 def test_historical_low_stock_reverses_future_changes(app,owner):
+    """Verify historical low stock reverses future changes."""
     store=db.session.get(Store,owner.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
     moves=db.session.scalars(select(StockMovement).where(StockMovement.store_id==owner.store_id,StockMovement.product_id==1).order_by(StockMovement.id)).all()
@@ -37,6 +40,7 @@ def test_historical_low_stock_reverses_future_changes(app,owner):
 
 
 def test_history_reverses_later_delivery_and_preserves_followup(app,owner):
+    """Verify history reverses later delivery and preserves followup."""
     from app.services.inventory import execute
     store=db.session.get(Store,owner.store_id)
     today=datetime.now(ZoneInfo(store.timezone)).date()
@@ -59,12 +63,14 @@ def test_history_reverses_later_delivery_and_preserves_followup(app,owner):
 
 
 def test_invalid_date_is_friendly_in_page(signed_in):
+    """Verify invalid date is friendly in page."""
     response=signed_in.post('/ask',data={'question':'show low stock from 2026-99-99'})
     assert response.status_code==200
     assert b'Use valid calendar dates' in response.data
 
 
 def test_history_future_and_staff_rejected(app,owner):
+    """Verify history future and staff rejected."""
     import pytest
     from app.services.common import DomainError
     from app.services.stock_history import answer_history
@@ -77,6 +83,7 @@ def test_history_future_and_staff_rejected(app,owner):
 
 
 def test_invalid_calendar_year_and_oversized_period_are_not_silent_defaults(app,owner):
+    """Verify invalid calendar year and oversized period are not silent defaults."""
     import pytest
     from app.services.common import DomainError
     for question in ['sales january 0000','sales december 9999','low stock last 999 days','low stock last 0 days']:

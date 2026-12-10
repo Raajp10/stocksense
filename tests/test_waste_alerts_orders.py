@@ -13,12 +13,14 @@ from app.services.reporting import report
 
 
 def stocked(owner):
+    """Create a product and a location with initial stock."""
     product = db.session.scalar(select(Product).where(Product.store_id == 1).order_by(Product.id))
     loc = max(db.session.scalars(select(Location).where(Location.store_id == 1)), key=lambda l: quantity(1, product.id, l.id))
     return product, loc
 
 
 def test_waste_removes_stock_records_cost_and_is_not_a_sale(app, owner):
+    """Verify waste removes stock records cost and is not a sale."""
     product, loc = stocked(owner)
     before, sales_before = quantity(1, product.id), db.session.scalar(select(db.func.count()).select_from(Sale))
     demand_before = next(r for r in recommendations(1) if r['product'].id == product.id)['sold']
@@ -35,12 +37,14 @@ def test_waste_removes_stock_records_cost_and_is_not_a_sale(app, owner):
 
 @pytest.mark.parametrize('reason', ['', 'because', 'sold it'])
 def test_waste_needs_a_reason_category(app, owner, reason):
+    """Verify waste needs a reason category."""
     product, loc = stocked(owner)
     with pytest.raises(DomainError, match='thrown away'):
         execute(owner, 'waste', dict(product_id=product.id, location_id=loc.id, quantity=1, reason=reason), 'waste-token-' + reason.replace(' ', '') + 'x' * 12)
 
 
 def test_waste_cannot_exceed_stock_and_staff_can_record(app):
+    """Verify waste cannot exceed stock and staff can record."""
     staff = db.session.scalar(select(User).where(User.email == 'staff@test.test'))
     product, loc = stocked(staff)
     with pytest.raises(DomainError, match='Insufficient'):
@@ -49,6 +53,7 @@ def test_waste_cannot_exceed_stock_and_staff_can_record(app):
 
 
 def test_waste_http_flow_review_then_confirm(signed_in):
+    """Verify waste http flow review then confirm."""
     product, loc = stocked(None)
     assert signed_in.get(f'/inventory/waste?product_id={product.id}').status_code==200
     page = signed_in.post(f'/inventory/waste?product_id={product.id}', data={'product_id': product.id, 'quantity': 1,
@@ -62,12 +67,15 @@ def test_waste_http_flow_review_then_confirm(signed_in):
 
 
 def test_dashboard_lists_attention_items_waste_and_local_times(signed_in):
+    """Verify dashboard lists attention items waste and local times."""
     product, loc = stocked(None)
     page = signed_in.get('/').data
-    assert b'Needs attention' in page and b'Thrown away' in page and b'Time (UTC)' not in page
+    assert b'Needs attention' in page and b'Waste value' in page and b'Time (UTC)' not in page
+    assert b'view=waste' in page and b'Thrown away' not in page
 
 
 def test_sidebar_badge_counts_low_stock(signed_in):
+    """Verify sidebar badge counts low stock."""
     product, _ = stocked(None)
     product.reorder_level = 10_000; db.session.commit()
     page = signed_in.get('/products').data
@@ -76,6 +84,7 @@ def test_sidebar_badge_counts_low_stock(signed_in):
 
 
 def test_purchase_order_pdf_and_email(signed_in):
+    """Verify purchase order pdf and email."""
     product, loc = stocked(None)
     supplier = db.session.get(Supplier, product.supplier_id); supplier.email = 'orders@example.test'
     order = PurchaseOrder(store_id=1, supplier_id=supplier.id, created_by=1); db.session.add(order); db.session.flush()
@@ -98,6 +107,7 @@ def test_purchase_order_pdf_and_email(signed_in):
 
 
 def test_demo_seed_is_realistic_and_keeps_the_oat_milk_story(tmp_path, monkeypatch):
+    """Verify demo seed is realistic and keeps the oat milk story."""
     from app import create_app
     from app.cli import seed
     monkeypatch.setenv('DEMO_OWNER_PASSWORD', 'owner-password-123'); monkeypatch.setenv('DEMO_STAFF_PASSWORD', 'staff-password-123')
@@ -118,6 +128,7 @@ def test_demo_seed_is_realistic_and_keeps_the_oat_milk_story(tmp_path, monkeypat
 @pytest.mark.parametrize('code,ok', [('4006381333931', True), ('4006381333932', False), ('036000291452', True), ('96385074', True),
                                      ('ABC-128-XYZ', True), ('12', False), ('bad<code>', False), ('', None)])
 def test_barcode_validation_with_check_digits(code, ok):
+    """Verify barcode validation with check digits."""
     from app.services.scan import barcode_value
     if ok is None:
         assert barcode_value(code) is None
@@ -129,6 +140,7 @@ def test_barcode_validation_with_check_digits(code, ok):
 
 
 def test_product_barcode_saved_unique_and_scannable(signed_in):
+    """Verify product barcode saved unique and scannable."""
     product, _ = stocked(None)
     other = Product(store_id=1, supplier_id=product.supplier_id, sku='OTHER-1', name='Other item', category='General', unit='unit')
     db.session.add(other); db.session.commit()
@@ -145,6 +157,7 @@ def test_product_barcode_saved_unique_and_scannable(signed_in):
 
 
 def test_excel_import_reads_barcode_column(app, owner):
+    """Verify excel import reads barcode column."""
     from openpyxl import Workbook
     from app.services.catalog_import import read_rows, preview, apply
     book = Workbook(); sheet = book.active

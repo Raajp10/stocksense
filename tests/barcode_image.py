@@ -8,6 +8,7 @@ PARITY = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 
 
 
 def ean13_bits(code):
+    """Encode an EAN-13 value into barcode modules."""
     assert len(code) == 13 and code.isdigit()
     first, left, right = int(code[0]), code[1:7], code[7:]
     bits = '101'
@@ -19,6 +20,7 @@ def ean13_bits(code):
 
 
 def ean13_image(code, module=4, height=180, quiet=12):
+    """Draw a scannable EAN-13 image for the test."""
     bits = ean13_bits(code)
     image = Image.new('RGB', ((len(bits) + quiet * 2) * module, height + 40), 'white')
     draw = ImageDraw.Draw(image)

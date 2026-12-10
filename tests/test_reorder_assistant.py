@@ -17,10 +17,12 @@ A02, B04 = 1, 2
 
 
 def token():
+    """Generate a unique idempotency token for this test."""
     return uuid4().hex
 
 
 def today():
+    """Return the store’s current local date for this test."""
     from datetime import datetime
     from zoneinfo import ZoneInfo
     return datetime.now(ZoneInfo('America/Chicago')).date()
@@ -38,10 +40,12 @@ def sell(owner, per_day, days=14, product_id=1, location=B04):
 
 
 def row(pid=1):
+    """Find the recommendation or refill row under test."""
     return next(r for r in recommendations(1) if r['product'].id == pid)
 
 
 def approved_order(owner, qty, product_id=1, dest=B04):
+    """Create an approved order with the requested quantity."""
     order = PurchaseOrder(store_id=1, supplier_id=1, created_by=owner.id, status='approved', approved_at=now(), approved_by=owner.id)
     db.session.add(order); db.session.flush()
     db.session.add(PurchaseOrderItem(store_id=1, order_id=order.id, product_id=product_id, destination_id=dest, quantity=qty, cost_cents=350))
@@ -62,6 +66,7 @@ def test_proposal_baseline_is_preserved(app, owner, product):
 
 
 def test_reorder_level_is_a_minimum_target_not_the_trigger(app, owner, product):
+    """Verify reorder level is a minimum target not the trigger."""
     product.reorder_level = 20; db.session.commit()
     r = row()  # no sales: forecast 0, so the reorder level sets the target
     assert (r['forecast'], r['target'], r['suggested']) == (0, 20, 12)
@@ -69,6 +74,7 @@ def test_reorder_level_is_a_minimum_target_not_the_trigger(app, owner, product):
 
 
 def test_today_is_excluded_and_waste_and_transfers_are_not_demand(app, owner, product):
+    """Verify today is excluded and waste and transfers are not demand."""
     sell(owner, 6)
     execute(owner, 'sale', dict(product_id=1, location_id=B04, quantity=1), token())  # today: not a completed day
     execute(owner, 'waste', dict(product_id=1, location_id=B04, quantity=1, reason='Expired'), token())
@@ -77,6 +83,7 @@ def test_today_is_excluded_and_waste_and_transfers_are_not_demand(app, owner, pr
 
 
 def test_zero_demand_never_rounds_up_to_case_or_minimum(app, owner, product):
+    """Verify zero demand never rounds up to case or minimum."""
     product.pack_size, product.min_order_qty = 12, 24; db.session.commit()
     r = row()
     assert r['order_qty'] == 0 and r['pack_note'] == '' and r['cover'] is None
@@ -85,6 +92,7 @@ def test_zero_demand_never_rounds_up_to_case_or_minimum(app, owner, product):
 
 
 def test_pack_size_and_minimum_order(app, owner, product):
+    """Verify pack size and minimum order."""
     assert purchase_quantity(22, 12)['note'] == 'Need 22 → order 2 cases of 12 = 24'
     assert purchase_quantity(3, None, 10) == dict(order=10, packs=None, pack=None, extra=7, note='Need 3 → supplier minimum 10 → order 10')
     assert purchase_quantity(3, 12, 30)['order'] == 36
@@ -95,6 +103,7 @@ def test_pack_size_and_minimum_order(app, owner, product):
 
 
 def test_cost_unavailable_instead_of_zero(app, owner, signed_in, product):
+    """Verify cost unavailable instead of zero."""
     sell(owner, 6)
     product.cost_cents = 0; db.session.commit()
     assert row()['cost'] is None
@@ -103,6 +112,7 @@ def test_cost_unavailable_instead_of_zero(app, owner, signed_in, product):
 
 
 def test_limited_history_and_hidden_stockouts_are_flagged(app, owner, product):
+    """Verify limited history and hidden stockouts are flagged."""
     product.created_at = now() - timedelta(days=4); db.session.commit()
     r = row()
     assert r['days'] in (3, 4) and any(f.startswith('Limited history') for f in r['flags'])
@@ -122,6 +132,7 @@ def test_limited_history_and_hidden_stockouts_are_flagged(app, owner, product):
 
 
 def test_unavailable_places_are_not_counted(app, owner, product):
+    """Verify unavailable places are not counted."""
     db.session.get(Location, B04).status = 'unavailable'; db.session.commit()
     r = row()
     assert (r['stock'], r['available'], r['excluded']) == (8, 3, 5)
@@ -129,12 +140,14 @@ def test_unavailable_places_are_not_counted(app, owner, product):
 
 
 def test_shelf_short_with_backroom_stock_is_a_refill_not_an_order(app, owner, product, signed_in):
+    """Verify shelf short with backroom stock is a refill not an order."""
     r = row()  # shelf A-02 has 3 (rule target 5), backroom has 5; no demand, stock above reorder level 5
     assert r['order_qty'] == 0 and r['refill'] and 'refill shelves instead' in r['reason']
     assert b'Refill shelves' in signed_in.get('/reorder?view=all').data
 
 
 def test_incoming_is_outstanding_approved_quantity_only(app, owner, product):
+    """Verify incoming is outstanding approved quantity only."""
     sell(owner, 6)
     ids = create_drafts(owner, B04, {1})
     assert row()['incoming'] == 0 and row()['drafts'] == ids  # a draft is not incoming
@@ -150,6 +163,7 @@ def test_incoming_is_outstanding_approved_quantity_only(app, owner, product):
 
 
 def test_stockout_before_delivery_and_unconfirmed_dates(app, owner, product):
+    """Verify stockout before delivery and unconfirmed dates."""
     sell(owner, 6)
     order = approved_order(owner, 30)
     r = row()  # 1.3 days of cover; the incoming order is estimated at approval + 3-day lead time: after the run-out
@@ -163,6 +177,7 @@ def test_stockout_before_delivery_and_unconfirmed_dates(app, owner, product):
 
 
 def test_capacity_and_shelf_life_warnings(app, owner, product):
+    """Verify capacity and shelf life warnings."""
     sell(owner, 6)
     for loc in (A02, B04):
         db.session.add(LocationSpace(store_id=1, product_id=1, location_id=loc, capacity=10))
@@ -175,6 +190,7 @@ def test_capacity_and_shelf_life_warnings(app, owner, product):
 # --- Page ----------------------------------------------------------------------------------------------------
 
 def test_page_defaults_to_needs_ordering_with_empty_state(app, signed_in):
+    """Verify page defaults to needs ordering with empty state."""
     page = signed_in.get('/reorder').get_data(as_text=True)
     assert '<h1>Reorder assistant</h1>' in page and 'Review what to order, why it is needed, and the estimated cost.' in page
     assert 'No additional orders suggested based on current stock and available data.' in page
@@ -185,6 +201,7 @@ def test_page_defaults_to_needs_ordering_with_empty_state(app, signed_in):
 
 
 def test_page_filters_search_supplier_and_urgent_first(app, owner, signed_in, product):
+    """Verify page filters search supplier and urgent first."""
     other = Supplier(store_id=1, name='Bakery Co', lead_time_days=1, safety_days=0)
     db.session.add(other); db.session.flush()
     bread = Product(store_id=1, supplier_id=other.id, sku='BREAD', name='Bread', cost_cents=100, price_cents=300,
@@ -206,6 +223,7 @@ def test_page_filters_search_supplier_and_urgent_first(app, owner, signed_in, pr
 # --- Drafts --------------------------------------------------------------------------------------------------
 
 def test_review_creates_one_draft_per_supplier_without_changing_stock(app, owner, signed_in, product):
+    """Verify review creates one draft per supplier without changing stock."""
     sell(owner, 6)
     before = (quantity(1, 1), db.session.scalar(select(func.count(StockMovement.id))))
     page = signed_in.get('/reorder/review?product_ids=1').get_data(as_text=True)
@@ -225,6 +243,7 @@ def test_review_creates_one_draft_per_supplier_without_changing_stock(app, owner
 
 
 def test_receiving_place_must_suit_storage(app, owner, product):
+    """Verify receiving place must suit storage."""
     sell(owner, 6)
     product.storage = 'chilled'
     db.session.get(Location, A02).place_type = 'shelf'
@@ -241,6 +260,7 @@ def test_receiving_place_must_suit_storage(app, owner, product):
 # --- Approval, sending, receiving ----------------------------------------------------------------------------
 
 def test_approval_is_internal_and_staff_cannot_approve(app, owner, client, product):
+    """Verify approval is internal and staff cannot approve."""
     sell(owner, 6)
     oid = create_drafts(owner, B04, {1})[0]
     staff = db.session.scalar(select(User).where(User.role == 'staff'))
@@ -258,6 +278,7 @@ def test_approval_is_internal_and_staff_cannot_approve(app, owner, client, produ
 
 
 def test_partial_receiving_then_cancel_remaining(app, owner, product):
+    """Verify partial receiving then cancel remaining."""
     order = approved_order(owner, 10)
     item = order.items[0]
     start = quantity(1, 1)
@@ -279,6 +300,7 @@ def test_partial_receiving_then_cancel_remaining(app, owner, product):
 
 
 def test_partial_receiving_over_http_by_staff(app, owner, client, product):
+    """Verify partial receiving over http by staff."""
     order = approved_order(owner, 10)
     item = order.items[0]
     client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
@@ -297,6 +319,7 @@ def test_partial_receiving_over_http_by_staff(app, owner, client, product):
 # --- Exports -------------------------------------------------------------------------------------------------
 
 def test_exports_state_scope_draft_status_and_unknown_costs(app, owner, signed_in, product):
+    """Verify exports state scope draft status and unknown costs."""
     sell(owner, 6)
     text = signed_in.get('/exports/reorder.csv').get_data(as_text=True)
     lines = list(csv.reader(StringIO(text)))
@@ -311,6 +334,7 @@ def test_exports_state_scope_draft_status_and_unknown_costs(app, owner, signed_i
 
 
 def test_product_form_saves_purchasing_details(app, signed_in, product):
+    """Verify product form saves purchasing details."""
     data = dict(name='Oat milk', sku='OAT-001', category='Milk', unit='carton', supplier_id=1, cost='3.50', price='5.50',
                 reorder_level='5', description='', pack_size='12', min_order_qty='24', shelf_life_days='10')
     assert signed_in.post('/products/1/edit', data=data).status_code == 302

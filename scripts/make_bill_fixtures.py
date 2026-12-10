@@ -15,6 +15,7 @@ FONTS = Path('/usr/share/fonts/truetype')
 
 
 def font(*names, size=28):
+    """Load a usable font for the generated bill fixture."""
     for name in names:
         for path in FONTS.rglob(name):
             return ImageFont.truetype(str(path), size)
@@ -22,12 +23,14 @@ def font(*names, size=28):
 
 
 def save(name, image, expected):
+    """Write the generated bill fixture to disk."""
     OUT.mkdir(parents=True, exist_ok=True)
     image.save(OUT / name, quality=88)
     (OUT / (Path(name).stem + '.json')).write_text(json.dumps(expected, indent=1))
 
 
 def thermal_receipt():
+    """Generate a thermal receipt image for OCR testing."""
     items = [('Whole Milk 1 gal', 2, '3.49'), ('Eggs Large 12ct', 3, '2.99'),
              ('Sourdough Loaf', 1, '5.25'), ('Paper Cups 12oz', 4, '6.50')]
     mono = font('DejaVuSansMono.ttf', 'LiberationMono-Regular.ttf', size=26)
@@ -59,6 +62,7 @@ def thermal_receipt():
 
 
 def handwritten_bill():
+    """Generate a handwritten bill image for OCR testing."""
     rnd = random.Random(7)
     items = [('Basmati rice 5kg', 4, '11.50'), ('Toor dal 2kg', 6, '7.25'),
              ('Sunflower oil 1L', 10, '3.80'), ('Sugar 1kg', 12, '1.10')]
@@ -71,6 +75,7 @@ def handwritten_bill():
 
     def write(x, y, text):
         # Each character wobbles a little, like a pen on paper.
+        """Write text into the generated bill image."""
         for ch in text:
             layer = Image.new('RGBA', (60, 70), (0, 0, 0, 0))
             ImageDraw.Draw(layer).text((8, 8), ch, font=hand, fill=(25, 35, 110, 255))
@@ -96,6 +101,7 @@ def handwritten_bill():
 
 
 def native_pdf():
+    """Generate a text-based PDF bill fixture."""
     from reportlab.lib.pagesizes import letter
     from reportlab.pdfgen import canvas
     items = [('CUP-12', 'Compostable Cup 12oz (case 50)', 6, '9.75'),

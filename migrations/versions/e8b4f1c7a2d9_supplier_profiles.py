@@ -13,6 +13,7 @@ depends_on = None
 
 
 def upgrade():
+    """Apply the supplier profiles schema changes."""
     op.add_column('supplier', sa.Column('notes', sa.String(1000), nullable=False, server_default=''))
     op.add_column('supplier', sa.Column('logo_key', sa.String(100)))
     op.add_column('supplier', sa.Column('activity', sa.JSON(), nullable=False, server_default='[]'))
@@ -20,5 +21,6 @@ def upgrade():
 
 def downgrade():
     # Plain DROP COLUMN (SQLite 3.35+, PostgreSQL): rebuilding the supplier table would trip the product foreign keys.
+    """Reverse the supplier profiles schema changes."""
     for name in ('activity', 'logo_key', 'notes'):
         op.drop_column('supplier', name)

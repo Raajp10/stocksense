@@ -56,13 +56,19 @@ class Cell:
 
     # Horizontal centre of the box.
     @property
-    def cx(self): return (self.x0+self.x1)/2
+    def cx(self):
+        """Return the horizontal center of an OCR bounding box."""
+        return (self.x0+self.x1)/2
     # Vertical centre of the box.
     @property
-    def cy(self): return (self.y0+self.y1)/2
+    def cy(self):
+        """Return the vertical center of an OCR bounding box."""
+        return (self.y0+self.y1)/2
     # Box height (never zero).
     @property
-    def height(self): return max(0.1,self.y1-self.y0)
+    def height(self):
+        """Return the height of an OCR bounding box."""
+        return max(0.1,self.y1-self.y0)
 
 
 def label(cell):

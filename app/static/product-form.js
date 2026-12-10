@@ -6,23 +6,23 @@
 //   - anything else -> keep the code; the owner types the details
 // Decoding uses the browser's BarcodeDetector when available, otherwise jsQR (QR) + ZXing (1-D barcodes).
 // Camera frames never leave the device; only the decoded code is sent for lookup.
-(()=>{
+(()=>{/* Initialize product lookup and camera scanning. */
 const form=document.querySelector('[data-product-form]');if(!form)return;
 const field=form.querySelector('[data-barcode-field]'),status=form.querySelector('[data-barcode-status]');
 const panel=form.querySelector('[data-scanner-panel]'),video=form.querySelector('[data-scanner-video]'),
 canvas=form.querySelector('[data-scanner-canvas]'),camStatus=form.querySelector('[data-scanner-status]');
 let stream=null,running=false,detector=null,zxing=null,last='',hits=0,tick=0;
 
-function say(text){status.textContent=text;}
-function setIfEmpty(name,value){const el=form.querySelector('[name="'+name+'"]');if(el&&value&&!el.value.trim())el.value=value;}
-function chooseCategory(value){
+function say(text){/* Show scanner feedback to the user. */status.textContent=text;}
+function setIfEmpty(name,value){/* Fill a product field only when the user has not entered a value. */const el=form.querySelector('[name="'+name+'"]');if(el&&value&&!el.value.trim())el.value=value;}
+function chooseCategory(value){/* Select the best matching product category. */
  if(!value)return;const select=form.querySelector('select[name="category"]');
- const existing=[...select.options].find(o=>o.value.toLowerCase()===value.toLowerCase());
+ const existing=[...select.options].find(o=>/* Find a matching item. */o.value.toLowerCase()===value.toLowerCase());
  if(existing){select.value=existing.value;}else{select.value='__new__';const box=form.querySelector('[name="category_new"]');if(!box.value)box.value=value;}
  select.dispatchEvent(new Event('change'));
 }
 
-async function lookup(){
+async function lookup(){/* Look up a scanned barcode or SKU. */
  const code=field.value.trim();if(!code){say('Scan or type a barcode first.');return;}
  say('Looking up '+code+'…');
  try{
@@ -38,25 +38,25 @@ async function lookup(){
  }catch(e){say('Could not look up the code right now. It is kept in the field; fill in the details yourself.');}
 }
 
-function zxingReader(){
+function zxingReader(){/* Create a ZXing decoder when browser-native scanning is unavailable. */
  const Z=window.ZXing;if(!Z)return null;const hints=new Map(),F=Z.BarcodeFormat;
  hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.CODE_39,F.ITF,F.QR_CODE]);
  hints.set(Z.DecodeHintType.TRY_HARDER,true);const reader=new Z.MultiFormatReader();reader.setHints(hints);
- return gray=>{try{return reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(gray,canvas.width,canvas.height)))).getText();}catch(e){return null;}finally{reader.reset();}};
+ return gray=>{/* Process this product lookup and camera scanning callback. */try{return reader.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(gray,canvas.width,canvas.height)))).getText();}catch(e){return null;}finally{reader.reset();}};
 }
-async function nativeDetector(){
+async function nativeDetector(){/* Use the browser barcode detector when supported. */
  if(!('BarcodeDetector' in window))return null;
  try{const want=['qr_code','ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
-  const ok=(await window.BarcodeDetector.getSupportedFormats()).filter(f=>want.includes(f));
+  const ok=(await window.BarcodeDetector.getSupportedFormats()).filter(f=>/* Keep only matching items. */want.includes(f));
   return ok.length?new window.BarcodeDetector({formats:ok}):null;}catch(e){return null;}
 }
-function stop(){running=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;panel.hidden=true;}
-function found(value,isQR){
+function stop(){/* Stop camera tracks and reset scanning controls. */running=false;if(stream)stream.getTracks().forEach(t=>/* Apply this step to the item. */t.stop());stream=null;video.srcObject=null;panel.hidden=true;}
+function found(value,isQR){/* Place the recognized code into the product form. */
  if(!value)return;
  if(!isQR){if(value!==last){last=value;hits=1;return;}if(++hits<2)return;}  // 1-D codes: same read twice
  stop();field.value=value.trim();if(navigator.vibrate)navigator.vibrate(60);lookup();
 }
-async function frame(){
+async function frame(){/* Decode the next video frame while scanning is active. */
  if(!running)return;
  if(video.readyState>=2){
   try{
@@ -73,9 +73,9 @@ async function frame(){
    }
   }catch(e){/* skip a bad frame */}
  }
- if(running)setTimeout(()=>requestAnimationFrame(frame),detector?120:60);
+ if(running)setTimeout(()=>/* Compute this value for the current item. */requestAnimationFrame(frame),detector?120:60);
 }
-async function start(){
+async function start(){/* Open the camera and begin scanning. */
  if(running)return;last='';hits=0;panel.hidden=false;camStatus.textContent='Starting camera…';
  try{
   if(!navigator.mediaDevices?.getUserMedia)throw Error('Camera unavailable here (it needs HTTPS or localhost). Type the number instead.');
@@ -88,6 +88,6 @@ async function start(){
 form.querySelector('[data-scan-barcode]').addEventListener('click',start);
 form.querySelector('[data-scanner-stop]').addEventListener('click',stop);
 form.querySelector('[data-lookup-barcode]').addEventListener('click',lookup);
-field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookup();}});  // USB scanners end with Enter
+field.addEventListener('keydown',e=>{/* Handle keyboard input for this control. */if(e.key==='Enter'){e.preventDefault();lookup();}});  // USB scanners end with Enter
 window.addEventListener('pagehide',stop);form.addEventListener('submit',stop);
 })();

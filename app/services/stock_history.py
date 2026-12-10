@@ -9,6 +9,7 @@ from .reorder import utc_bounds
 
 
 def answer_history(actor, question, context=None,prepared=None):
+    """Summarize recorded stock movements for a product."""
     from .ask import local_plan, date_range
     from .common import DomainError
     from .access import can

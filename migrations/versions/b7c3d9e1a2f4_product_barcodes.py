@@ -16,6 +16,7 @@ depends_on = None
 def upgrade():
     # Two released branches introduced this same column. Accept either history
     # without losing barcode values or SQLite's existing CHECK constraints.
+    """Apply the product barcodes schema changes."""
     bind=op.get_bind()
     columns={c['name']:c for c in sa.inspect(bind).get_columns('product')}
     if 'barcode' not in columns:
@@ -28,6 +29,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the product barcodes schema changes."""
     bind=op.get_bind()
     versions=set(bind.execute(sa.text('SELECT version_num FROM alembic_version')).scalars())
     if 'b7c1d2e3f4a5' in versions:

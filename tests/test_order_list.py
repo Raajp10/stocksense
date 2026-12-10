@@ -9,6 +9,7 @@ from app.services.orders import stage
 
 
 def today():
+    """Return the store’s current local date for this test."""
     return datetime.now(ZoneInfo('America/Chicago')).date()
 
 
@@ -18,6 +19,7 @@ def utc_noon(day):
 
 
 def order(owner, status='draft', supplier_id=1, created=None, cost=350, qty=4, expected=None, sent=False, received=0):
+    """Create a purchase order in the requested stage."""
     o = PurchaseOrder(store_id=1, supplier_id=supplier_id, created_by=owner.id, status=status, expected_on=expected,
                       sent_at=now() if sent else None, created_at=created or now())
     db.session.add(o); db.session.flush()
@@ -28,16 +30,19 @@ def order(owner, status='draft', supplier_id=1, created=None, cost=350, qty=4, e
 
 
 def page(client, query=''):
+    """Provide the page fixture for isolated tests."""
     return client.get('/orders' + query).get_data(as_text=True)
 
 
 def test_empty_state_offers_both_ways_to_create(signed_in):
+    """Verify empty state offers both ways to create."""
     html = page(signed_in)
     assert 'No purchase orders yet' in html and 'Create purchase order' in html and 'From reorder suggestions' in html
     assert 'name="q"' not in html  # no filters to fiddle with when there is nothing to filter
 
 
 def test_search_supplier_status_and_dates_combine(app, owner, signed_in):
+    """Verify search supplier status and dates combine."""
     dairy = Supplier(store_id=1, name='Fresh Dairy', lead_time_days=2, safety_days=1)
     db.session.add(dairy); db.session.commit()
     d = today()
@@ -61,6 +66,7 @@ def test_search_supplier_status_and_dates_combine(app, owner, signed_in):
 
 
 def test_from_after_to_is_explained_not_silently_empty(app, owner, signed_in):
+    """Verify from after to is explained not silently empty."""
     order(owner)
     html = page(signed_in, f'?start={today().isoformat()}&end={(today() - timedelta(days=5)).isoformat()}')
     assert 'is after To' in html and '#0001' in html
@@ -68,6 +74,7 @@ def test_from_after_to_is_explained_not_silently_empty(app, owner, signed_in):
 
 
 def test_returning_from_an_order_keeps_the_filters(app, owner, signed_in):
+    """Verify returning from an order keeps the filters."""
     o = order(owner)
     signed_in.get('/orders?status=Draft&q=supp')
     assert 'href="/orders?status=Draft&amp;q=supp">← Purchase orders' in signed_in.get(f'/orders/{o.id}').get_data(as_text=True)
@@ -76,6 +83,7 @@ def test_returning_from_an_order_keeps_the_filters(app, owner, signed_in):
 
 
 def test_default_sort_is_most_recent_activity(app, owner, signed_in):
+    """Verify default sort is most recent activity."""
     old = order(owner, created=now() - timedelta(days=9))
     new = order(owner, created=now() - timedelta(days=1))
     old.status, old.approved_at = 'approved', now()  # the older order was just approved: most recent activity
@@ -87,6 +95,7 @@ def test_default_sort_is_most_recent_activity(app, owner, signed_in):
 
 
 def test_overdue_only_with_a_passed_date_and_units_outstanding(app, owner, signed_in):
+    """Verify overdue only with a passed date and units outstanding."""
     late = order(owner, status='approved', sent=True, expected=today() - timedelta(days=1))
     no_date = order(owner, status='approved', sent=True)
     future = order(owner, status='approved', sent=True, expected=today() + timedelta(days=2))
@@ -98,6 +107,7 @@ def test_overdue_only_with_a_passed_date_and_units_outstanding(app, owner, signe
 
 
 def test_estimate_is_incomplete_when_a_cost_is_missing(app, owner, signed_in):
+    """Verify estimate is incomplete when a cost is missing."""
     full = order(owner, cost=350, qty=4)
     gap = order(owner, cost=0, qty=4)
     html = page(signed_in)
@@ -108,6 +118,7 @@ def test_estimate_is_incomplete_when_a_cost_is_missing(app, owner, signed_in):
 
 
 def test_next_action_for_every_status_and_role(app, owner, signed_in):
+    """Verify next action for every status and role."""
     cases = [(order(owner), 'Review draft', 'View draft'),
              (order(owner, status='approved'), 'Prepare order', 'View order'),
              (order(owner, status='approved', sent=True), 'Receive delivery', 'Receive delivery'),
@@ -132,6 +143,7 @@ def test_next_action_for_every_status_and_role(app, owner, signed_in):
 
 
 def test_pdf_and_email_draft_never_mark_an_order_as_ordered(app, owner, signed_in):
+    """Verify pdf and email draft never mark an order as ordered."""
     o = order(owner, status='approved')
     db.session.get(Supplier, 1).email = 'orders@supplier.test'; db.session.commit()
     detail = signed_in.get(f'/orders/{o.id}').get_data(as_text=True)
@@ -145,6 +157,7 @@ def test_pdf_and_email_draft_never_mark_an_order_as_ordered(app, owner, signed_i
 
 
 def test_receiving_adds_only_the_accepted_quantity(app, owner):
+    """Verify receiving adds only the accepted quantity."""
     o = order(owner, status='approved', sent=True, qty=10)
     item = o.items[0]
     before = quantity(1, 1, 2)

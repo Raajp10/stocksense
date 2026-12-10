@@ -15,16 +15,19 @@ HEADER = ['Name', 'SKU', 'Category', 'Unit', 'Cost', 'Price', 'Reorder level', '
 
 
 def xlsx(rows, title='Products'):
+    """Create a workbook with the given import rows."""
     book = Workbook(); sheet = book.active; sheet.title = title
     for row in rows: sheet.append(row)
     out = io.BytesIO(); book.save(out); return out.getvalue()
 
 
 def existing_sku():
+    """Create or find a product matching the import SKU."""
     return db.session.scalar(select(Product.sku).where(Product.store_id == 1).order_by(Product.id))
 
 
 def test_preview_creates_updates_and_flags_errors(app):
+    """Verify preview creates updates and flags errors."""
     sku = existing_sku()
     rows = read_rows(xlsx([HEADER,
         ['Chai latte mix', 'CHAI-001', 'Pantry', 'bag', 6.2, 9.5, 4, 'Brand New Supplier', 10, ''],
@@ -40,6 +43,7 @@ def test_preview_creates_updates_and_flags_errors(app):
 
 
 def test_apply_is_atomic_creates_supplier_opening_stock_and_updates(app, owner):
+    """Verify apply is atomic creates supplier opening stock and updates."""
     sku = existing_sku()
     before = {p.sku: quantity(1, p.id) for p in db.session.scalars(select(Product).where(Product.store_id == 1))}
     rows = preview(1, read_rows(xlsx([HEADER,
@@ -61,6 +65,7 @@ def test_apply_is_atomic_creates_supplier_opening_stock_and_updates(app, owner):
 
 
 def test_any_bad_row_saves_nothing(app, owner):
+    """Verify any bad row saves nothing."""
     count = db.session.scalar(select(db.func.count()).select_from(Product))
     rows = preview(1, read_rows(xlsx([HEADER, ['Good', 'G-1', '', '', 1, 2, 1, '', 5, ''], ['Bad', 'G-1', '', '', 1, 2, 1, '', 5, '']]), 'x.xlsx'))['rows']
     with pytest.raises(DomainError, match='appears twice'):
@@ -69,6 +74,7 @@ def test_any_bad_row_saves_nothing(app, owner):
 
 
 def test_staff_cannot_apply(app):
+    """Verify staff cannot apply."""
     from app.models import User
     staff = db.session.scalar(select(User).where(User.email == 'staff@test.test'))
     rows = preview(1, read_rows(xlsx([HEADER, ['Good', 'G-2', '', '', 1, 2, 1, '', 0, '']]), 'x.xlsx'))['rows']
@@ -77,6 +83,7 @@ def test_staff_cannot_apply(app):
 
 
 def test_csv_description_header_and_xls_rejected(app):
+    """Verify csv description header and xls rejected."""
     rows = read_rows('Description;Qty;Selling price\nGranola bites;12;2.50\n'.encode(), 'list.csv')
     item = preview(1, rows)['rows'][0]
     assert (item['name'], item['opening'], item['price_cents']) == ('Granola bites', 12, 250)
@@ -87,12 +94,14 @@ def test_csv_description_header_and_xls_rejected(app):
 
 
 def test_template_downloads_as_valid_workbook_that_previews(app):
+    """Verify template downloads as valid workbook that previews."""
     book = load_workbook(io.BytesIO(template_xlsx()))
     assert book.sheetnames == ['Products', 'How to']
     assert preview(1, read_rows(template_xlsx(), 'template.xlsx'))['rows'][0]['name'] == 'Chai latte mix'
 
 
 def test_http_flow_owner_preview_confirm_and_staff_forbidden(signed_in, client):
+    """Verify http flow owner preview confirm and staff forbidden."""
     data = {'sheet': (io.BytesIO(xlsx([HEADER, ['Web import item', 'WEB-1', 'Pantry', 'unit', 1, 2, 1, '', 3, '']])), 'web.xlsx')}
     page = signed_in.post('/products/import', data=data, content_type='multipart/form-data')
     assert page.status_code == 200 and b'Web import item' in page.data and b'Import 1 products' in page.data
@@ -106,6 +115,7 @@ def test_http_flow_owner_preview_confirm_and_staff_forbidden(signed_in, client):
 
 
 def test_excel_supplier_bill_reads_like_any_other_bill():
+    """Verify excel supplier bill reads like any other bill."""
     data = xlsx([['Lakeshore Bakery'], ['Invoice:', 'LB-3307'], [], ['Description', 'Qty', 'Unit Price', 'Amount'],
                  ['Blueberry muffins', 24, 1.10, 26.40], ['Banana bread', 16, 0.9, 14.4], [], [None, None, 'Total', 40.8]], 'Invoice')
     parsed = parse_text(extract_document(data, 'bill.xlsx'))
@@ -114,6 +124,7 @@ def test_excel_supplier_bill_reads_like_any_other_bill():
 
 
 def test_demo_excel_files_are_valid():
+    """Verify demo excel files are valid."""
     root = Path(__file__).parents[1] / 'DEMO'
     assert parse_text(extract_document((root / 'bills/6_supplier_bill.xlsx').read_bytes(), '6_supplier_bill.xlsx'))['validation']['balanced']
     assert len(read_rows((root / 'excel/new_products.xlsx').read_bytes(), 'new_products.xlsx')) == 9

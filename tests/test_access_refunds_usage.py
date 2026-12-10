@@ -17,10 +17,12 @@ from app.services.revenue import totals
 
 
 def staff():
+    """Return or create a staff account for this test."""
     return db.session.scalar(select(User).where(User.email == 'staff@test.test'))
 
 
 def sign_in(client, email):
+    """Authenticate the test client as the chosen user."""
     from flask import g
     g.pop('_login_user', None)
     client.post('/logout')
@@ -29,11 +31,13 @@ def sign_in(client, email):
 
 
 def sell(actor, qty=1, **extra):
+    """Record a sale to prepare test stock or sales history."""
     result = execute(actor, 'sale', dict(product_id=1, location_id=1, quantity=qty, **extra), uuid4().hex)
     return db.session.scalar(select(Sale).where(Sale.operation_id == result['operation_id']))
 
 
 def cups(owner):
+    """Create cup products and stock for the test."""
     from app.models import now
     p = Product(store_id=1, supplier_id=1, sku='CUP-12', name='12 oz cups', unit='unit', cost_cents=8, price_cents=0, usage='used', reorder_level=10,
                 created_at=now() - timedelta(days=30))
@@ -45,6 +49,7 @@ def cups(owner):
 # ---- encryption at rest ----
 
 def test_supplier_contacts_and_bill_text_are_encrypted_in_the_database(app, owner, signed_in):
+    """Verify supplier contacts and bill text are encrypted in the database."""
     s = db.session.get(Supplier, 1)
     s.email, s.phone, s.notes = 'orders@dairy.test', '(219) 555-0142', 'Bank: 12345678'
     db.session.add(DocumentImport(store_id=1, source_name='bill.txt', source_hash='a' * 64, source_text='IBAN GB00 1234', data={}, created_by=owner.id))
@@ -59,6 +64,7 @@ def test_supplier_contacts_and_bill_text_are_encrypted_in_the_database(app, owne
 
 
 def test_plain_values_from_before_are_read_and_encrypted_by_encrypt_data(app):
+    """Verify plain values from before are read and encrypted by encrypt data."""
     db.session.execute(text("UPDATE supplier SET email = 'old@plain.test' WHERE id = 1")); db.session.commit()
     db.session.expire_all()
     assert db.session.get(Supplier, 1).email == 'old@plain.test'
@@ -68,6 +74,7 @@ def test_plain_values_from_before_are_read_and_encrypted_by_encrypt_data(app):
 
 
 def test_a_different_key_cannot_read_the_data(app):
+    """Verify a different key cannot read the data."""
     s = db.session.get(Supplier, 1); s.email = 'secret@x.test'; db.session.commit()
     keys = app.config['DATA_ENCRYPTION_KEYS']
     app.config['DATA_ENCRYPTION_KEYS'] = [Fernet.generate_key().decode()]
@@ -80,6 +87,7 @@ def test_a_different_key_cannot_read_the_data(app):
 
 
 def test_production_refuses_to_start_without_a_key(monkeypatch, tmp_path):
+    """Verify production refuses to start without a key."""
     from app.crypto import load_keys
     monkeypatch.delenv('DATA_ENCRYPTION_KEY', raising=False)
     with pytest.raises(RuntimeError, match='DATA_ENCRYPTION_KEY'):
@@ -90,6 +98,7 @@ def test_production_refuses_to_start_without_a_key(monkeypatch, tmp_path):
 # ---- stock used in the store ----
 
 def test_used_in_store_lowers_stock_counts_as_demand_but_is_never_revenue(app, owner, signed_in):
+    """Verify used in store lowers stock counts as demand but is never revenue."""
     p = cups(owner)
     with pytest.raises(DomainError, match='used in the store, not sold'):
         execute(owner, 'sale', dict(product_id=p.id, location_id=1, quantity=1), uuid4().hex)
@@ -107,6 +116,7 @@ def test_used_in_store_lowers_stock_counts_as_demand_but_is_never_revenue(app, o
 
 
 def test_till_import_skips_products_used_in_the_store(app, owner):
+    """Verify till import skips products used in the store."""
     from app.services.catalog_import import read_rows
     from app.services.sales_import import preview
     cups(owner)
@@ -117,6 +127,7 @@ def test_till_import_skips_products_used_in_the_store(app, owner):
 
 
 def test_scan_offers_used_in_store_and_not_sell_for_supplies(app, owner, signed_in):
+    """Verify scan offers used in store and not sell for supplies."""
     p = cups(owner)
     page = signed_in.get(f'/scan?product_id={p.id}').get_data(as_text=True)
     assert 'Used in store' in page and '>Sell<' not in page
@@ -142,6 +153,7 @@ def test_new_product_without_a_price_offers_no_sell_until_priced(app, owner, sig
 # ---- refunds and discounts ----
 
 def test_discount_and_partial_refund_net_revenue_everywhere(app, owner, signed_in):
+    """Verify discount and partial refund net revenue everywhere."""
     sale = sell(owner, 2, discount_cents=100)          # 2 × $5.50 − $1.00 = $10.00
     assert (sale.discount_cents, sale.source) == (100, 'manual')
     stock = quantity(1, 1)
@@ -161,6 +173,7 @@ def test_discount_and_partial_refund_net_revenue_everywhere(app, owner, signed_i
 
 
 def test_refund_limits_restock_and_traceability(app, owner, signed_in):
+    """Verify refund limits restock and traceability."""
     sale = sell(owner, 2)
     with pytest.raises(DomainError, match='Only 2'):
         execute(owner, 'refund', dict(sale_id=sale.id, quantity=3, reason='x'), uuid4().hex)
@@ -181,6 +194,7 @@ def test_refund_limits_restock_and_traceability(app, owner, signed_in):
 
 
 def test_refunds_lower_revenue_on_the_day_given(app, owner):
+    """Verify refunds lower revenue on the day given."""
     sale = sell(owner, 1)
     sale.effective_at -= timedelta(days=3); db.session.commit()
     execute(owner, 'refund', dict(sale_id=sale.id, quantity=1, reason='Late complaint'), uuid4().hex)
@@ -196,6 +210,7 @@ def test_refunds_lower_revenue_on_the_day_given(app, owner):
 # ---- staff permissions ----
 
 def test_standard_staff_access_and_owner_only_pages(app, client):
+    """Verify standard staff access and owner only pages."""
     person = staff()
     assert granted(person) == DEFAULTS and can(person, 'see_prices') and not can(person, 'see_money')
     sign_in(client, 'staff@test.test')
@@ -208,6 +223,7 @@ def test_standard_staff_access_and_owner_only_pages(app, client):
 
 
 def test_owner_grants_sales_without_money_and_it_is_hidden_everywhere(app, owner, client):
+    """Verify owner grants sales without money and it is hidden everywhere."""
     sell(owner, 2)
     sign_in(client, 'owner@test.test')
     page = client.get('/settings/staff-permissions').get_data(as_text=True)
@@ -234,6 +250,7 @@ def test_owner_grants_sales_without_money_and_it_is_hidden_everywhere(app, owner
 
 
 def test_staff_without_sales_get_a_clear_ask_answer_and_no_money_evidence(app, owner):
+    """Verify staff without sales get a clear ask answer and no money evidence."""
     person = staff()
     person.permissions = ['ask']; db.session.commit()
     from app.services.ask import answer
@@ -251,6 +268,7 @@ def test_staff_without_sales_get_a_clear_ask_answer_and_no_money_evidence(app, o
 # ---- Ask StockSense answers ----
 
 def test_ask_gives_a_direct_runout_answer_with_units(app, owner):
+    """Verify ask gives a direct runout answer with units."""
     from app.services.ask import answer
     execute(owner, 'receipt', dict(product_id=1, location_id=1, quantity=30, reason='d'), uuid4().hex)
     for days in range(1, 4):  # 30 sold over 3 recent days: about 2.1 a day, 8 left
@@ -263,6 +281,7 @@ def test_ask_gives_a_direct_runout_answer_with_units(app, owner):
 
 
 def test_ask_sales_does_not_add_mixed_units_and_lists_every_product(app, owner):
+    """Verify ask sales does not add mixed units and lists every product."""
     from app.services.ask import answer, correct_model_plan, validate_plan
     milk = Product(store_id=1, supplier_id=1, sku='MLK', name='Whole milk', unit='carton', cost_cents=100, price_cents=300)
     db.session.add(milk); db.session.commit()
@@ -276,6 +295,7 @@ def test_ask_sales_does_not_add_mixed_units_and_lists_every_product(app, owner):
 
 
 def test_ask_how_much_was_used(app, owner):
+    """Verify ask how much was used."""
     from app.services.ask import answer, local_plan
     p = cups(owner)
     execute(owner, 'use', dict(product_id=p.id, location_id=1, quantity=40, reason='Drinks'), uuid4().hex)

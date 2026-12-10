@@ -89,6 +89,7 @@ def one_typo(a,b):
 
 
 def mentions(words,tool):
+    """Detect product references in the submitted question."""
     return any(w==k or (len(k)>=5 and len(w)>=5 and one_typo(w,k)) for w in words for k in KEYWORDS[tool])
 
 
@@ -228,7 +229,9 @@ def sales_coverage(store_id,timezone):
 
 
 # Format cents as '$1,234.50'.
-def money(cents): return f'${cents/100:,.2f}'
+def money(cents):
+    """Format an amount in cents as currency."""
+    return f'${cents/100:,.2f}'
 
 
 FOLLOWUP=re.compile(r'^(?:and\b|what about\b|how about\b|why\b|what if\b)|\b(it|that|those|them|same)\b',re.I)
@@ -321,6 +324,7 @@ def answer(actor,question,context=None,prepared=None):
         titles={'low_stock':'Items at or below reorder level','runout':f'What may run out in the next {plan["horizon"]} days','reorder':'Your reorder recommendations'}
         def lasts(r):
             # Phrases that read naturally after "may run out" and inside a list.
+            """Return the latest matching records for the answer."""
             if r['stock']==0: return 'already out of stock'
             if r['days_remaining'] is None: return 'no recent sales or use to estimate from'
             days=r['days_remaining']
@@ -429,6 +433,7 @@ def answer(actor,question,context=None,prepared=None):
 
 
 def rag_enabled():
+    """Check whether retrieval is enabled for this request."""
     from flask import current_app
     c=current_app.config
     return c['ASK_PROVIDER']=='gemini' and bool(c.get('GEMINI_API_KEY')) and str(c.get('ASK_GEMINI_ANSWER','on')).lower() not in ('off','0','false','no')

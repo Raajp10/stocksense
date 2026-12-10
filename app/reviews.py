@@ -20,10 +20,12 @@ VIEWS = {'differences': 'Differences only', 'matches': 'Matches', 'skipped': 'Sk
 
 
 def _store():
+    """Return the store owned by the current signed-in user."""
     return db.session.get(Store, current_user.store_id)
 
 
 def _visible_sessions():
+    """Return stock reviews the current user is allowed to see."""
     query = select(CountSession).where(CountSession.store_id == current_user.store_id)
     if current_user.role != 'owner':
         query = query.where((CountSession.assignee_id.is_(None)) | (CountSession.assignee_id == current_user.id))
@@ -31,10 +33,12 @@ def _visible_sessions():
 
 
 def _today():
+    """Return today in the store’s configured time zone."""
     return datetime.now(ZoneInfo(_store().timezone)).date()
 
 
 def _history_filters(sessions, users):
+    """Apply the requested filters to stock review history."""
     f = dict(q=request.args.get('q', '').strip()[:80], start=request.args.get('start', ''), end=request.args.get('end', ''),
              location=request.args.get('location', type=int), person=request.args.get('person', type=int),
              status=request.args.get('status', ''), discrepancies=request.args.get('discrepancies') == '1')
@@ -184,6 +188,7 @@ def detail(ident):
     view = view if view in VIEWS else 'all'
 
     def keep(line):
+        """Check whether this review matches the selected history filters."""
         st = state.get(line.id, {})
         if view == 'differences':
             return bool(st.get('difference'))
@@ -207,7 +212,9 @@ def detail(ident):
 
 
 def _report_rows(session, products, locations, users, zone, show_expected):
+    """Build export rows from saved review observations and approvals."""
     def local(value):
+        """Format a stored UTC timestamp in the store’s local time."""
         return value.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo(zone)).strftime('%Y-%m-%d %H:%M %Z') if value else ''
     out = []
     for l in sorted(session.lines, key=lambda l: (locations[l.location_id].code, products[l.product_id].name)):
@@ -234,6 +241,7 @@ def _report_rows(session, products, locations, users, zone, show_expected):
 
 
 def _report_context(ident):
+    """Gather the scoped records needed to render a review report."""
     session = find(CountSession, ident)
     try:
         accessible(session, current_user)
@@ -248,7 +256,9 @@ def _report_context(ident):
 
 
 def _notes(session, store, show_expected, users, locations):
+    """Describe the review status and limitations shown in exports."""
     def local(value):
+        """Format a stored UTC timestamp in the store’s local time."""
         return value.replace(tzinfo=ZoneInfo('UTC')).astimezone(ZoneInfo(store.timezone)).strftime('%Y-%m-%d %H:%M %Z') if value else 'not yet'
     lines = [f'{store.name} · Stock review #{session.id}: {session.title} · Status: {session.display_status}']
     if session.status != 'approved':

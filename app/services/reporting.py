@@ -13,6 +13,7 @@ from .common import DomainError
 def range_label(start, end):
     """Short date range such as 'Nov 9 – Dec 8, 2026' (year shown once when both dates share it)."""
     def md(d):
+        """Convert this report section to Markdown."""
         return f"{d:%b} {d.day}"
     if start == end:
         return f"{md(start)}, {start.year}"

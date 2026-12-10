@@ -1,0 +1,36 @@
+{% macro task(t, detailed=false) %}
+<article class="ov-task">
+  <a class="ov-thumb" href="{{url_for('catalog.product_detail',ident=t.product.id)}}" aria-label="View {{t.product.name}}"><img src="{{url_for('catalog.photo',ident=t.product.id)}}" alt="" loading="lazy"></a>
+  <div class="ov-task-body"><div class="ov-task-top"><span class="ov-status {{'ov-urgent' if t.urgent else ''}}">{{t.severity}}</span><span class="ov-meta">{{t.type}}</span></div>
+    <a class="ov-product-name" href="{{url_for('catalog.product_detail',ident=t.product.id)}}">{{t.product.name}}</a>
+    <p>{{t.reason}}</p>
+    {% if t.reorder %}{% set r=t.reorder %}
+    <details class="ov-calculation" {{'open' if detailed}}><summary>{{t.action}} <span aria-hidden="true">→</span></summary>
+      <div class="ov-review"><dl><dt>Suggested quantity</dt><dd>{{r.suggested|units(r.product.unit)}}</dd><dt>Supplier</dt><dd>{{r.supplier.name}}</dd><dt>Approved incoming</dt><dd>{{r.incoming|units(r.product.unit)}} · arrival date untracked</dd><dt>Pack size</dt><dd>Not configured; confirm with supplier</dd></dl>
+      <p>{{r.sold|units(r.product.unit)}} recorded as sold over {{r.days}} completed days. Target {{r.target}} = greater of reorder level {{r.threshold}} and forecast {{r.forecast}}. Suggested quantity = target − stock {{r.stock}} − approved incoming {{r.incoming}}, minimum zero.</p>
+      <p>Coverage is based on recorded sales, not shelf life. Missing sales and stockouts can understate demand.</p>
+      <a href="{{url_for(t.endpoint,**t.params)}}">{{'View incoming orders' if r.suggested==0 else 'Open reorder assistant'}} →</a></div>
+    </details>
+    {% else %}<a class="ov-task-action" href="{{url_for(t.endpoint,**t.params)}}">{{t.action}} <span aria-hidden="true">→</span></a>{% endif %}
+  </div>
+</article>
+{% endmacro %}
+
+{% macro activity(events, zone, owner=false, show_cost=false) %}
+<div class="ov-activity-list">
+{% for e in events %}
+<details class="ov-event">
+ <summary><span class="ov-event-icon" aria-hidden="true">{{'⇄' if e.kind=='transfer' else '−' if e.kind in ('waste','sale','write_off') else '+'}}</span><span class="ov-event-description"><strong>{% if e.kind=='transfer' %}Moved {{e.quantity|units(e.product.unit)}} of {{e.product.name}} · {{e.source}} → {{e.destination}}{% else %}{{e.label}} · {{e.product.name}}{% endif %}</strong><small>{{e.actor}} · {{e.timestamp|localtime(zone)}}{% if e.kind!='transfer' %} · {{e.quantity|units(e.product.unit)}}{% endif %}{% if show_cost and owner %} · {{e.cost|money}} at {{e.cost_basis}}{% endif %}</small></span><span class="ov-event-expand" aria-hidden="true">⌄</span></summary>
+ <div class="ov-event-detail"><p>Operation #{{e.operation_id}} · {{e.label}}</p>{% for leg in e.legs %}<p>{{leg.location}} · {{'+' if leg.delta>0 else ''}}{{leg.delta|units(e.product.unit)}} · {{leg.reason}} <span class="ov-meta">Ledger #{{leg.id}}</span></p>{% endfor %}</div>
+</details>
+{% else %}<p class="ov-empty">No recorded events to show.</p>{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro products(rows, slow=false) %}
+{% for r in rows %}
+<a class="ov-ranking" href="{{url_for('catalog.product_detail',ident=r.product.id)}}">
+ <img src="{{url_for('catalog.photo',ident=r.product.id)}}" alt="" loading="lazy"><span><strong>{{r.product.name}}</strong><small>{% if slow %}{{r.stock|units(r.product.unit)}} on hand · {{r.excess|units(r.product.unit)}} beyond 30-day recorded demand{% else %}{{r.product.category}} · recorded sale quantity{% endif %}</small></span><b>{{r.units|units(r.product.unit)}}<small>{{'in 30 completed days' if slow else 'recorded as sold'}}</small></b>
+</a>
+{% else %}<p class="ov-empty">{{'Insufficient history to identify slow stock. New items, stockouts and products without sales records are excluded.' if slow else 'No sales recorded in this period.'}}</p>{% endfor %}
+{% endmacro %}

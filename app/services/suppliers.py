@@ -65,6 +65,7 @@ def log(supplier, actor, action, changes=None):
 
 
 def differences(supplier, values):
+    """Describe which supplier fields changed."""
     return [dict(field=k, label=label, before=getattr(supplier, k), after=values[k])
             for k, label in FIELDS if getattr(supplier, k) != values[k]]
 

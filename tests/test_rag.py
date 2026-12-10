@@ -10,6 +10,7 @@ from app.services.ask_provider import ProviderError,grounded_selection
 
 
 def test_fresh_store_scoped_facts_without_inventory_writes(app,owner):
+    """Verify fresh store scoped facts without inventory writes."""
     other=db.session.get(Supplier,2);other.name='Private rival supplier';db.session.commit()
     before=db.session.scalar(select(func.count()).select_from(StockMovement))
     facts,_,_=collect(owner,'Who supplies Oat milk?')
@@ -22,7 +23,9 @@ def test_fresh_store_scoped_facts_without_inventory_writes(app,owner):
 
 
 def test_open_wording_has_real_citations(app,owner,monkeypatch):
+    """Verify open wording has real citations."""
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         key=next(k for k,v in evidence.items() if 'configured lead time' in v)
         return {'supported':True,'fact_ids':[key],'gap':'none'},'RAG'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
@@ -38,6 +41,7 @@ def test_open_wording_has_real_citations(app,owner,monkeypatch):
  {'supported':False,'fact_ids':['P1.stock'],'gap':'not_recorded'},
  {'supported':'true','fact_ids':['P1.stock'],'gap':'none'}])
 def test_invented_or_uncited_response_never_displayed(app,owner,monkeypatch,bad):
+    """Verify invented or uncited response never displayed."""
     monkeypatch.setattr('app.services.rag.grounded_selection',lambda *a:(bad,'AI'))
     result=answer(owner,'Compare product costs')
     assert not result['claims'] and result['title']=='Related records' and result['fallback']
@@ -45,7 +49,10 @@ def test_invented_or_uncited_response_never_displayed(app,owner,monkeypatch,bad)
 
 
 def test_missing_evidence_and_causation_are_not_invented(app,owner,monkeypatch):
-    def forbidden(*a): raise AssertionError('No relevant sources should reach the model')
+    """Verify missing evidence and causation are not invented."""
+    def forbidden(*a):
+        """Reject unexpected model access when no evidence exists."""
+        raise AssertionError('No relevant sources should reach the model')
     monkeypatch.setattr('app.services.rag.grounded_selection',forbidden)
     result=answer(owner,'Who won Wimbledon?')
     assert not result['sources'] and 'evidence' in result['title']
@@ -56,7 +63,9 @@ def test_missing_evidence_and_causation_are_not_invented(app,owner,monkeypatch):
 
 
 def test_multifield_comparison_uses_original_facts(app,owner,monkeypatch):
+    """Verify multifield comparison uses original facts."""
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         key=next(k for k,v in evidence.items() if 'price minus cost' in v)
         return {'supported':True,'fact_ids':[key],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
@@ -65,6 +74,7 @@ def test_multifield_comparison_uses_original_facts(app,owner,monkeypatch):
 
 
 def test_sources_escaped_and_staff_denied(app,owner,signed_in,monkeypatch):
+    """Verify sources escaped and staff denied."""
     p=db.session.get(Product,1);p.name='<script>alert(1)</script>';db.session.commit()
     monkeypatch.setattr('app.services.rag.grounded_selection',lambda q,p,e:({'supported':True,'fact_ids':[next(iter(e))],'gap':'none'},'AI'))
     response=signed_in.post('/ask',data={'question':'Compare product cost and price'})
@@ -75,9 +85,11 @@ def test_sources_escaped_and_staff_denied(app,owner,signed_in,monkeypatch):
 
 
 def test_grounded_provider_sends_no_freeform_answer_schema(app,monkeypatch):
+    """Verify grounded provider sends no freeform answer schema."""
     app.config.update(ASK_PROVIDER='ollama')
     seen={}
     def fake(url,payload,headers=None):
+        """Return a controlled external-service response for this test."""
         seen.update(payload)
         return {'response':json.dumps({'supported':True,'fact_ids':['P1'],'gap':'none'})}
     monkeypatch.setattr('app.services.ask_provider.post_json',fake)
@@ -88,8 +100,10 @@ def test_grounded_provider_sends_no_freeform_answer_schema(app,monkeypatch):
 
 
 def test_validated_cache_reuses_same_evidence_but_refreshes_changed_record(app,owner,monkeypatch):
+    """Verify validated cache reuses same evidence but refreshes changed record."""
     calls=[]
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         calls.append(evidence)
         key=next(k for k,v in evidence.items() if 'configured lead time' in v)
         return {'supported':True,'fact_ids':[key],'gap':'none'},'AI'
@@ -103,8 +117,10 @@ def test_validated_cache_reuses_same_evidence_but_refreshes_changed_record(app,o
 
 
 def test_invalid_answer_is_not_cached(app,owner,monkeypatch):
+    """Verify invalid answer is not cached."""
     calls=[]
     def bad(*a):
+        """Return an unsupported answer to test evidence validation."""
         calls.append(1)
         return {'supported':True,'fact_ids':['fabricated'],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',bad)
@@ -113,7 +129,9 @@ def test_invalid_answer_is_not_cached(app,owner,monkeypatch):
 
 
 def test_general_business_overview_retrieves_calculated_figures(app,owner,monkeypatch):
+    """Verify general business overview retrieves calculated figures."""
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         key=next(k for k in evidence if k=='T.overview')
         return {'supported':True,'fact_ids':[key],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
@@ -122,9 +140,11 @@ def test_general_business_overview_retrieves_calculated_figures(app,owner,monkey
 
 
 def test_named_product_question_does_not_include_other_products(app,owner,monkeypatch):
+    """Verify named product question does not include other products."""
     db.session.add(Product(store_id=1,supplier_id=1,name='Almond milk',sku='ALM',cost_cents=200,price_cents=400));db.session.commit()
     seen={}
     def model(q,p,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         seen.update(evidence)
         return {'supported':True,'fact_ids':['P1.price'],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
@@ -133,9 +153,11 @@ def test_named_product_question_does_not_include_other_products(app,owner,monkey
 
 
 def test_new_question_with_and_does_not_inherit_old_report_period(app,owner,monkeypatch):
+    """Verify new question with and does not inherit old report period."""
     from app.services.ask import validate_plan
     calls=[]
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         calls.append(evidence)
         return {'supported':True,'fact_ids':['P1.price'],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)
@@ -147,11 +169,13 @@ def test_new_question_with_and_does_not_inherit_old_report_period(app,owner,monk
 
 
 def test_rag_reads_recorded_waste_and_estimated_profit(app,owner,monkeypatch):
+    """Verify rag reads recorded waste and estimated profit."""
     from uuid import uuid4
     from app.services.inventory import execute
     execute(owner,'sale',{'product_id':1,'quantity':2,'location_id':1},uuid4().hex)
     execute(owner,'waste',{'product_id':1,'quantity':1,'location_id':2,'reason':'Expired'},uuid4().hex)
     def select_fact(q,previous,evidence):
+        """Choose a specific evidence fact for this test."""
         key='P1.waste' if 'waste' in q else 'T.money'
         assert key in evidence
         return {'supported':True,'fact_ids':[key],'gap':'none'},'AI'
@@ -164,10 +188,12 @@ def test_rag_reads_recorded_waste_and_estimated_profit(app,owner,monkeypatch):
 
 
 def test_highest_waste_is_not_misrouted_to_best_sellers(app,owner,monkeypatch):
+    """Verify highest waste is not misrouted to best sellers."""
     from uuid import uuid4
     from app.services.inventory import execute
     execute(owner,'waste',{'product_id':1,'quantity':1,'location_id':1,'reason':'Expired'},uuid4().hex)
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         assert 'T.rank' in evidence
         return {'supported':True,'fact_ids':['T.rank'],'gap':'none'},'AI'
     monkeypatch.setattr('app.services.rag.grounded_selection',model)

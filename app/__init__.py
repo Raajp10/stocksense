@@ -101,6 +101,8 @@ def create_app(config=None):
     app.register_blueprint(suppliers)
     from .purchasing import purchasing
     app.register_blueprint(purchasing)
+    from .team import team
+    app.register_blueprint(team)
     from .permissions import access
     app.register_blueprint(access)
     from .cli import register_commands
@@ -154,6 +156,7 @@ def create_app(config=None):
         return plural_unit(unit, count)
 
     def dollars(cents):
+        """Format a cent amount for display in the template."""
         sign, cents = ("−", -cents) if cents < 0 else ("", cents)
         return f"{sign}${cents // 100:,}.{cents % 100:02d}"
 

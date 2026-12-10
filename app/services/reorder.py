@@ -81,6 +81,7 @@ def purchase_quantity(need, pack=None, minimum=None):
 
 
 def _local_date(moment, zone):
+    """Convert the order timestamp to the store’s business date."""
     return moment.replace(tzinfo=timezone.utc).astimezone(ZoneInfo(zone)).date()
 
 
@@ -109,6 +110,7 @@ def _stockout_days(store_id, product_id, start, today, zone, total_now):
 
 
 def _plural(n, word):
+    """Choose the singular or plural form for this quantity."""
     return f"{n:g} {word}" if n == 1 else f"{n:g} {word}s"
 
 

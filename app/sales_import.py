@@ -91,12 +91,14 @@ def _remember():
 
 
 def sales_list_url():
+    """Build the sales-history URL with the current filters."""
     query = session.get('sales_query', '')
     return url_for('sales_import.history') + (f'?{query}' if query else '')
 
 
 @sales_import.app_context_processor
 def _sales_link():
+    """Build a link to the selected sale record."""
     return dict(sales_list_url=sales_list_url)
 
 
@@ -149,6 +151,7 @@ def export():
     if data['focus']: scope.append(f'product {data["focus"]["product"].name}')
     money_ok, price_ok = can(current_user, 'see_money'), can(current_user, 'see_prices')
     def cash(cents, allowed=True):
+        """Format a saved monetary amount for the sales page."""
         return f"{cents / 100:.2f}" if allowed else 'Hidden'
     summary = data['summary']
     notes = ['Sales history: ' + ', '.join(scope) + '.',
@@ -159,6 +162,7 @@ def export():
     from zoneinfo import ZoneInfo
     from datetime import timezone as tz
     def local(dt):
+        """Format a stored UTC timestamp in the store’s local time."""
         return dt.replace(tzinfo=tz.utc).astimezone(ZoneInfo(data['zone'])).strftime('%Y-%m-%d %H:%M')
     return csv_response('sales-history', ['Type', 'Sale ID', f'Date and time ({data["zone"]})', 'SKU', 'Product', 'Quantity', 'Unit',
                                          'Unit price', 'Discount', 'Amount', 'Source', 'Reference', 'Location', 'Recorded by'],

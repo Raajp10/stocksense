@@ -23,10 +23,12 @@ Total,,,7,$30.50
 
 
 def locs():
+    """Create the locations needed by this money test."""
     return [l.id for l in db.session.scalars(select(Location).where(Location.store_id == 1).order_by(Location.kind.desc()))]
 
 
 def test_square_report_preview_combines_rows_and_skips_unknown_items(app):
+    """Verify square report preview combines rows and skips unknown items."""
     result = preview(1, read_rows(SQUARE, 'square.csv'), SQUARE)
     (line,) = result['lines']
     assert (line['product'], line['quantity'], line['unit_cents'], line['stock']) == ('Oat milk', 3, 550, 8)
@@ -35,6 +37,7 @@ def test_square_report_preview_combines_rows_and_skips_unknown_items(app):
 
 
 def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, owner):
+    """Verify apply records sales shelf first and blocks the same file twice."""
     result = preview(1, read_rows(SQUARE, 'square.csv'), SQUARE)
     shelf, back = locs()  # shelf (3 units) first, then backroom (5)
     out = apply(owner, result['lines'], result['digest'], [shelf, back])
@@ -50,6 +53,7 @@ def test_apply_records_sales_shelf_first_and_blocks_the_same_file_twice(app, own
 
 
 def test_more_sold_than_in_stock_is_blocked_and_nothing_is_saved(app, owner):
+    """Verify more sold than in stock is blocked and nothing is saved."""
     data = b'Item,Qty,Price\nOat milk,9,5.50\n'
     result = preview(1, read_rows(data, 'till.csv'), data)
     assert result['blocked'] and 'Only 8' in result['lines'][0]['error']
@@ -60,6 +64,7 @@ def test_more_sold_than_in_stock_is_blocked_and_nothing_is_saved(app, owner):
 
 
 def test_toast_style_excel_with_dates_and_unit_price(app, owner):
+    """Verify toast style excel with dates and unit price."""
     book = Workbook(); sheet = book.active
     sheet.append(['Menu Item', 'Business Date', 'Qty Sold', 'Avg Price'])
     from datetime import date
@@ -73,12 +78,14 @@ def test_toast_style_excel_with_dates_and_unit_price(app, owner):
 
 
 def test_other_store_products_are_never_matched(app):
+    """Verify other store products are never matched."""
     data = b'SKU,Qty\nOAT-001,1\n'
     result = preview(2, read_rows(data, 'x.csv'), data)
     assert result['lines'][0]['product_id'] != preview(1, read_rows(data, 'x.csv'), data)['lines'][0]['product_id']
 
 
 def test_sales_import_pages_are_owner_only_and_work_end_to_end(app, client, signed_in):
+    """Verify sales import pages are owner only and work end to end."""
     page = signed_in.get('/sales/import')
     assert page.status_code == 200 and b'Import till sales' in page.data
     preview_page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(SQUARE), 'square.csv')}, content_type='multipart/form-data')
@@ -93,6 +100,7 @@ def test_sales_import_pages_are_owner_only_and_work_end_to_end(app, client, sign
 
 
 def test_money_insights_profit_slow_stock_and_sales_at_risk(app, owner):
+    """Verify money insights profit slow stock and sales at risk."""
     data = b'Item,Qty\nOat milk,6\n'
     result = preview(1, read_rows(data, 'till.csv'), data)
     apply(owner, result['lines'], result['digest'], locs())
@@ -104,6 +112,7 @@ def test_money_insights_profit_slow_stock_and_sales_at_risk(app, owner):
 
 
 def test_money_insights_on_the_demo_seed(tmp_path, monkeypatch):
+    """Verify money insights on the demo seed."""
     from app import create_app
     from app.cli import seed
     monkeypatch.setenv('DEMO_OWNER_PASSWORD', 'owner-password-123'); monkeypatch.setenv('DEMO_STAFF_PASSWORD', 'staff-password-123')
@@ -124,10 +133,12 @@ def test_money_insights_on_the_demo_seed(tmp_path, monkeypatch):
 
 
 def test_money_filter_handles_negative_values(app):
+    """Verify money filter handles negative values."""
     assert app.jinja_env.filters['money'](-195) == '−$1.95'
 
 
 def test_sales_history_lists_sales_and_links_import(app, signed_in):
+    """Verify sales history lists sales and links import."""
     preview_page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(SQUARE), 'square.csv')}, content_type='multipart/form-data')
     token = preview_page.data.split(b'name="token" value="')[1].split(b'"')[0].decode()
     signed_in.post('/sales/import/confirm', data={'token': token, 'location_id': locs()[1]})
@@ -140,6 +151,7 @@ def test_sales_history_lists_sales_and_links_import(app, signed_in):
 
 
 def test_grouped_sidebar_for_owner_and_staff(app, client, signed_in):
+    """Verify grouped sidebar for owner and staff."""
     page = signed_in.get('/').get_data(as_text=True)
     for group in ('Inventory', 'Purchasing', 'Sales', 'Settings'):
         assert f'</span>{group}' in page

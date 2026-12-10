@@ -42,18 +42,21 @@ def load_keys(instance_path, production):
 
 
 def _cipher():
+    """Build the configured encryption cipher for protected data."""
     if not has_app_context():
         raise RuntimeError("Encrypted columns need the Flask app context (its DATA_ENCRYPTION_KEYS).")
     return MultiFernet([Fernet(k) for k in current_app.config["DATA_ENCRYPTION_KEYS"]])
 
 
 def encrypt(value):
+    """Encrypt a value before it is stored."""
     if value is None or value == "" or str(value).startswith(PREFIX):
         return value
     return PREFIX + _cipher().encrypt(str(value).encode()).decode()
 
 
 def decrypt(value):
+    """Decrypt a protected value after it is read."""
     if not value or not str(value).startswith(PREFIX):
         return value  # empty, or a value saved before encryption was turned on
     try:
@@ -63,6 +66,7 @@ def decrypt(value):
 
 
 def is_encrypted(value):
+    """Identify values already stored in encrypted form."""
     return bool(value) and str(value).startswith(PREFIX)
 
 
@@ -72,9 +76,11 @@ class Encrypted(TypeDecorator):
     cache_ok = True
 
     def process_bind_param(self, value, dialect):
+        """Encrypt a value while binding it to the database."""
         return encrypt(value)
 
     def process_result_value(self, value, dialect):
+        """Decrypt a protected value returned by the database."""
         return decrypt(value)
 
 

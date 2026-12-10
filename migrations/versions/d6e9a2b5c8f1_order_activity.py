@@ -7,7 +7,9 @@ branch_labels = None
 depends_on = None
 
 def upgrade():
+    """Apply the order activity schema changes."""
     op.add_column('purchase_order', sa.Column('details', sa.JSON(), nullable=False, server_default='{}'))
 
 def downgrade():
+    """Reverse the order activity schema changes."""
     op.drop_column('purchase_order', 'details')

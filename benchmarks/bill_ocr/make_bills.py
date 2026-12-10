@@ -25,14 +25,17 @@ SUPPLIERS = ['Midwest Dairy Co', 'CupCo Supplies', 'Sunrise Bakery', 'Lakeshore 
 
 
 def font(path, size):
+    """Load a usable font for the generated bill fixture."""
     return ImageFont.truetype(str(path), size)
 
 
 def money(c):
+    """Format a monetary value in the generated bill."""
     return f'{c // 100}.{c % 100:02d}'
 
 
 def pick(rng):
+    """Choose a value from the fixture options."""
     items = rng.sample(CATALOG, rng.randint(2, 5))
     lines = []
     for code, name, price in items:
@@ -45,11 +48,13 @@ def pick(rng):
 
 
 def gt(supplier, lines, total):
+    """Return ground-truth fields for the generated bill."""
     return dict(supplier=supplier, total=money(total),
                 lines=[dict(name=l['name'], qty=str(l['qty']), cost=money(l['cost'])) for l in lines])
 
 
 def table_invoice(rng, with_sku=True):
+    """Generate a table-style invoice for OCR testing."""
     W, H = 1240, 1650
     im = Image.new('RGB', (W, H), 'white'); d = ImageDraw.Draw(im)
     supplier = rng.choice(SUPPLIERS); lines, sub, tax = pick(rng); total = sub + tax
@@ -77,6 +82,7 @@ def table_invoice(rng, with_sku=True):
 
 
 def thermal(rng, two_line=False):
+    """Generate a thermal receipt for OCR testing."""
     W = 600; lines, sub, tax = pick(rng); total = sub + tax
     f = font(rng.choice([MONO, F / 'courier.ttf']), 24); big = font(SANSB, 30)
     rows = 14 + len(lines) * (2 if two_line else 1)
@@ -103,6 +109,7 @@ def thermal(rng, two_line=False):
 
 
 def handwritten(rng):
+    """Generate a handwritten bill for OCR testing."""
     W, H = 1100, 1400
     im = Image.new('RGB', (W, H), '#f7f1dc'); d = ImageDraw.Draw(im)
     for yy in range(300, H - 80, 70): d.line([50, yy, W - 50, yy], fill='#b9c7d9', width=2)
@@ -146,11 +153,13 @@ def photo(im, rng):
 
 
 def lowres(im, rng):
+    """Downsample the fixture to test low-resolution OCR."""
     im = im.resize((int(im.width * 0.45), int(im.height * 0.45)), Image.BILINEAR)
     return jpeg(im, 70)
 
 
 def jpeg(im, q):
+    """Save the fixture as a JPEG for OCR benchmarking."""
     b = io.BytesIO(); im.save(b, 'JPEG', quality=q); b.seek(0); return Image.open(b).convert('RGB')
 
 

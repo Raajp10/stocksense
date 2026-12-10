@@ -37,6 +37,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the location capacity schema changes."""
     with op.batch_alter_table('location_space', schema=None) as batch_op:
         batch_op.drop_index(batch_op.f('ix_location_space_store_id'))
     op.drop_table('location_space')

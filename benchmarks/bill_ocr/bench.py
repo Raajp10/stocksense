@@ -35,6 +35,7 @@ def merge_words(words, gap=1.2):
 
 
 def make_engine(name):
+    """Create engine for this test or script."""
     if name == 'rapidocr_ppocrv4':
         from rapidocr_onnxruntime import RapidOCR
         eng = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
@@ -43,6 +44,7 @@ def make_engine(name):
         from rapidocr import RapidOCR
         eng = RapidOCR(params={'Global.log_level': 'error', 'EngineConfig.onnxruntime.intra_op_num_threads': 2})
         def run(bgr):
+            """Run the selected OCR backend against the benchmark fixture."""
             r = eng(bgr)
             if r.boxes is None: return []
             return [(b.tolist(), t, float(s)) for b, t, s in zip(r.boxes, r.txts, r.scores)]
@@ -50,6 +52,7 @@ def make_engine(name):
     if name.startswith('tesseract'):
         import pytesseract
         def run(bgr):
+            """Run the selected OCR backend against the benchmark fixture."""
             d = pytesseract.image_to_data(Image.fromarray(bgr[:, :, ::-1]), config='--psm 6' if name == 'tesseract_psm6' else '--psm 3', output_type=pytesseract.Output.DICT)
             lines = {}
             for i, t in enumerate(d['text']):
@@ -64,6 +67,7 @@ def make_engine(name):
                      'onnxtr_parseq': ('fast_base', 'parseq')}[name]
         pred = ocr_predictor(det_arch=det, reco_arch=reco, assume_straight_pages=True)
         def run(bgr):
+            """Run the selected OCR backend against the benchmark fixture."""
             h, w = bgr.shape[:2]
             doc = pred([bgr[:, :, ::-1].copy()])
             lines = []
@@ -83,8 +87,10 @@ if ENGINE == 'app_auto':
     from app.services import local_ocr as _lo
     _orig = _lo.engine
     def _wrapped(name='ppocrv4'):
+        """Call the OCR runner while measuring elapsed time."""
         eng = _orig(name)
         def run(bgr):
+            """Run the selected OCR backend against the benchmark fixture."""
             t = time.perf_counter(); r = eng(bgr); timings.append(time.perf_counter() - t); return r
         return run
     _lo.engine = _wrapped
@@ -96,6 +102,7 @@ else:
 
 
 def timed(bgr):
+    """Time an OCR function and record its output."""
     t = time.perf_counter(); r = raw_engine(bgr); timings.append(time.perf_counter() - t); return r
 
 
@@ -108,6 +115,7 @@ norm = lambda s: re.sub(r'\s+', ' ', str(s)).strip().casefold()
 
 
 def run_doc(path):
+    """Run OCR against one prepared document."""
     try:
         text = extract_document(path.read_bytes(), path.name)
         data = parse_text(text)
@@ -117,6 +125,7 @@ def run_doc(path):
 
 
 def money_eq(a, b):
+    """Compare expected and extracted monetary amounts."""
     try: return abs(float(str(a).replace(',', '').replace('$', '')) - float(str(b).replace(',', '').replace('$', '').strip())) < 0.005
     except ValueError: return False
 

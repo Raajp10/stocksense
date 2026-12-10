@@ -37,6 +37,7 @@ def list_suppliers():
 
 
 def _form_page(supplier, values=None, errors=None, duplicates=None, status=200):
+    """Render the supplier editor with validation feedback."""
     return render_template("supplier_form.html", supplier=supplier, values=values or {}, errors=errors or {},
                            duplicates=duplicates or [], default_lead=DEFAULT_LEAD, default_safety=DEFAULT_SAFETY), status
 

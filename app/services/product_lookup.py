@@ -15,6 +15,7 @@ TIMEOUT = 6
 
 
 def _clean(value, limit):
+    """Normalize the product name returned by the barcode lookup."""
     return ' '.join(str(value or '').split())[:limit]
 
 

@@ -17,14 +17,17 @@ A02, B04 = 1, 2
 
 
 def token():
+    """Generate a unique idempotency token for this test."""
     return uuid4().hex
 
 
 def staff():
+    """Return or create a staff account for this test."""
     return db.session.get(User, 2)
 
 
 def form(sheet, **values):
+    """Build the current stock-review form for this test."""
     data = {'revision': str(len(sheet.events))}
     for line in sheet.lines:
         key = (line.product_id, line.location_id)
@@ -37,14 +40,17 @@ def form(sheet, **values):
 
 
 def line(sheet, p=1, l=A02):
+    """Find a stock-review line for the selected product and place."""
     return next(x for x in sheet.lines if (x.product_id, x.location_id) == (p, l))
 
 
 def corrections():
+    """Collect recorded stock corrections for this review."""
     return db.session.scalars(select(StockMovement).where(StockMovement.kind == 'count_session')).all()
 
 
 def approve(owner, sheet, lines, reason='Cause not known', key=None, **extra):
+    """Approve the selected review lines in the test."""
     payload = {'session_id': sheet.id, 'revision': str(len(sheet.events)), 'line_ids': [x.id for x in lines],
                'reasons': {str(x.id): reason for x in lines}}
     payload.update(extra)
@@ -59,6 +65,7 @@ def ten(app, owner):
 
 
 def test_create_count_resume_and_explicit_zero_never_change_stock(app, owner, ten):
+    """Verify create count resume and explicit zero never change stock."""
     sheet = create_session(owner, '', '', [1], [A02, B04], 2, True, None, 'stocked')
     assert sheet.title == f'Stock review #{sheet.id}' and len(sheet.lines) == 2 and sheet.display_status == 'Draft'
     assert (quantity(1, 1, A02), quantity(1, 1, B04)) == (10, 5)
@@ -73,6 +80,7 @@ def test_create_count_resume_and_explicit_zero_never_change_stock(app, owner, te
 
 
 def test_scope_overlap_and_row_limit_are_explained(app, owner, ten):
+    """Verify scope overlap and row limit are explained."""
     extra = Product(store_id=1, supplier_id=1, sku='ZERO', name='Never stocked')
     db.session.add(extra); db.session.commit()
     with pytest.raises(DomainError, match='None of the selected products'):
@@ -90,6 +98,7 @@ def test_scope_overlap_and_row_limit_are_explained(app, owner, ten):
 
 
 def test_blind_count_hides_expected_and_totals_from_staff(app, owner, client, ten):
+    """Verify blind count hides expected and totals from staff."""
     sheet = create_session(owner, 'Blind', '', [1], [A02], 2, True, None, 'stocked')
     client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
     page = client.get(f'/stocktakes/{sheet.id}').get_data(as_text=True)
@@ -107,6 +116,7 @@ def test_blind_count_hides_expected_and_totals_from_staff(app, owner, client, te
 
 
 def test_approve_ten_counted_eight_once_then_retry_is_safe(app, owner, ten):
+    """Verify approve ten counted eight once then retry is safe."""
     sheet = create_session(owner, 'Shelf', '', [1], [A02], scope='stocked')
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8}), submit=True)
     key = token()
@@ -126,6 +136,7 @@ def test_approve_ten_counted_eight_once_then_retry_is_safe(app, owner, ten):
 
 
 def test_sale_after_count_is_preserved(app, owner, ten):
+    """Verify sale after count is preserved."""
     sheet = create_session(owner, 'Shelf', '', [1], [A02], scope='stocked')
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8}), submit=True)
     execute(owner, 'sale', dict(product_id=1, location_id=A02, quantity=1), token())
@@ -136,6 +147,7 @@ def test_sale_after_count_is_preserved(app, owner, ten):
 
 
 def test_movement_while_counting_or_later_correction_needs_recount(app, owner, ten):
+    """Verify movement while counting or later correction needs recount."""
     sheet = create_session(owner, 'Shelf', '', [1], [A02], scope='stocked')
     execute(owner, 'sale', dict(product_id=1, location_id=A02, quantity=1), token())  # before the count was saved
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8}), submit=True)
@@ -147,6 +159,7 @@ def test_movement_while_counting_or_later_correction_needs_recount(app, owner, t
 
 
 def test_skip_needs_reason_and_finish_requires_decisions(app, owner, ten):
+    """Verify skip needs reason and finish requires decisions."""
     sheet = create_session(owner, 'Both', '', [1], [A02, B04], scope='stocked')
     with pytest.raises(DomainError, match='Say why'):
         record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8}, skip={(1, B04): ''}), submit=True)
@@ -159,6 +172,7 @@ def test_skip_needs_reason_and_finish_requires_decisions(app, owner, ten):
 
 
 def test_recount_keeps_original_submission(app, owner, ten):
+    """Verify recount keeps original submission."""
     sheet = create_session(owner, 'Shelf', '', [1], [A02, B04], scope='stocked')
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8, (1, B04): 5}), submit=True)
     review_action(owner, sheet.id, 'recount', 'Check the top shelf', str(len(sheet.events)), [line(sheet).id])
@@ -170,6 +184,7 @@ def test_recount_keeps_original_submission(app, owner, ten):
 
 
 def test_cancel_changes_nothing_and_is_refused_after_a_correction(app, owner, ten):
+    """Verify cancel changes nothing and is refused after a correction."""
     sheet = create_session(owner, 'Shelf', '', [1], [A02], scope='stocked')
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8}))
     review_action(owner, sheet.id, 'cancel', 'Wrong shelf', str(len(sheet.events)))
@@ -182,6 +197,7 @@ def test_cancel_changes_nothing_and_is_refused_after_a_correction(app, owner, te
 
 
 def test_last_counted_and_partial_vs_full_location(app, owner, ten):
+    """Verify last counted and partial vs full location."""
     extra = Product(store_id=1, supplier_id=1, sku='EXTRA', name='Extra')
     db.session.add(extra); db.session.commit()
     execute(owner, 'receipt', dict(product_id=extra.id, location_id=A02, quantity=2, reason='Setup'), token())
@@ -205,6 +221,7 @@ def test_last_counted_and_partial_vs_full_location(app, owner, ten):
 
 
 def test_unexpected_product_can_be_added_while_counting(app, owner, ten):
+    """Verify unexpected product can be added while counting."""
     extra = Product(store_id=1, supplier_id=1, sku='FOUND', name='Found item')
     db.session.add(extra); db.session.commit()
     sheet = create_session(owner, 'Shelf', '', [1], [A02], scope='stocked')
@@ -213,6 +230,7 @@ def test_unexpected_product_can_be_added_while_counting(app, owner, ten):
 
 
 def test_reports_match_saved_review_and_flag_missing_cost(app, owner, signed_in, ten):
+    """Verify reports match saved review and flag missing cost."""
     ten.cost_cents = 0; db.session.commit()
     sheet = create_session(owner, 'Report me', '', [1], [A02, B04], scope='stocked')
     record_counts(staff(), sheet.id, form(sheet, counts={(1, A02): 8, (1, B04): 5}), submit=True)
@@ -234,6 +252,7 @@ def test_reports_match_saved_review_and_flag_missing_cost(app, owner, signed_in,
 
 
 def test_pages_tabs_history_filters_and_report_links(app, owner, signed_in, ten):
+    """Verify pages tabs history filters and report links."""
     page = signed_in.get('/stocktakes').get_data(as_text=True)
     assert 'Check physical stock, review differences, and keep a record of corrections.' in page and '+ New review' in page
     assert 'Create count sheet' in page  # nothing pending -> New review tab

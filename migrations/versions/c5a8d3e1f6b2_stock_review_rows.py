@@ -46,6 +46,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the stock review rows schema changes."""
     with op.batch_alter_table('location', schema=None,
                               table_args=(sa.CheckConstraint("kind IN ('shelf','backroom','general')"),)) as batch_op:
         batch_op.drop_column('count_every_days')

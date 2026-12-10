@@ -10,6 +10,7 @@ from app.models import Store
 
 @pytest.mark.parametrize('revision',['b7c1d2e3f4a5','b7c3d9e1a2f4'])
 def test_released_barcode_histories_merge_and_preserve_data(tmp_path,revision):
+    """Verify released barcode histories merge and preserve data."""
     app=create_app({'TESTING':True,'SECRET_KEY':'migration-test','SQLALCHEMY_DATABASE_URI':f'sqlite:///{tmp_path/revision}.db','UPLOAD_DIR':str(tmp_path/'uploads')})
     directory=str(Path(__file__).parents[1]/'migrations')
     with app.app_context():

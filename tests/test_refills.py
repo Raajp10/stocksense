@@ -10,14 +10,17 @@ A02, B04 = 1, 2
 
 
 def token():
+    """Generate a unique idempotency token for this test."""
     return uuid4().hex
 
 
 def row():
+    """Find the recommendation or refill row under test."""
     return suggestions(1)[0]
 
 
 def move(client, qty, source=B04, **extra):
+    """Record a stock transfer for refill tests."""
     rule = db.session.scalar(select(ShelfRule.id))
     data = {'rule_id': rule, 'source_id': source, 'quantity': qty, 'token': token()}
     data.update(extra)
@@ -25,10 +28,12 @@ def move(client, qty, source=B04, **extra):
 
 
 def owner():
+    """Provide the owner fixture for isolated tests."""
     return db.session.get(User, 1)
 
 
 def test_full_refill_3_to_5_from_source_of_5(signed_in):
+    """Verify full refill 3 to 5 from source of 5."""
     r = row()
     assert (r['current'], r['target'], r['available'], r['suggested'], r['status']) == (3, 5, 5, 2, 'needs')
     html = signed_in.get('/refills').get_data(as_text=True)
@@ -44,6 +49,7 @@ def test_full_refill_3_to_5_from_source_of_5(signed_in):
 
 
 def test_partial_refill_shows_remaining_shortage(signed_in):
+    """Verify partial refill shows remaining shortage."""
     execute(owner(), 'transfer', dict(product_id=1, location_id=A02, destination_id=B04, quantity=2), token())  # shelf 1
     execute(owner(), 'waste', dict(product_id=1, location_id=B04, quantity=5, reason='Expired'), token())  # source 2
     r = row()
@@ -52,6 +58,7 @@ def test_partial_refill_shows_remaining_shortage(signed_in):
 
 
 def test_empty_source_blocks_and_points_to_purchasing(signed_in):
+    """Verify empty source blocks and points to purchasing."""
     execute(owner(), 'waste', dict(product_id=1, location_id=B04, quantity=5, reason='Damaged'), token())
     r = row()
     assert (r['suggested'], r['status'], r['blocked']) == (0, 'blocked', 'No stock available to move.')
@@ -61,6 +68,7 @@ def test_empty_source_blocks_and_points_to_purchasing(signed_in):
 
 
 def test_alternative_source_when_preferred_is_empty(signed_in):
+    """Verify alternative source when preferred is empty."""
     signed_in.post('/locations/save', data={'name': 'Cooler', 'code': 'C-1', 'place_type': 'bin', 'status': 'active'})
     cooler = db.session.scalar(select(Location.id).where(Location.code == 'C-1'))
     execute(owner(), 'transfer', dict(product_id=1, location_id=B04, destination_id=cooler, quantity=5), token())
@@ -70,6 +78,7 @@ def test_alternative_source_when_preferred_is_empty(signed_in):
 
 
 def test_capacity_limits_suggestion(signed_in):
+    """Verify capacity limits suggestion."""
     db.session.add(LocationSpace(store_id=1, product_id=1, location_id=A02, capacity=4)); db.session.commit()
     r = row()
     assert (r['suggested'], r['short'], r['fits']) == (1, 1, 1)
@@ -77,6 +86,7 @@ def test_capacity_limits_suggestion(signed_in):
 
 
 def test_two_shelves_share_one_source(signed_in):
+    """Verify two shelves share one source."""
     signed_in.post('/locations/save', data={'name': 'Display', 'code': 'D-1', 'place_type': 'display', 'status': 'active'})
     d1 = db.session.scalar(select(Location.id).where(Location.code == 'D-1'))
     signed_in.post('/refills', data={'product_id': 1, 'shelf_id': d1, 'source_id': B04, 'refill_at': 2, 'target': 4})
@@ -89,6 +99,7 @@ def test_two_shelves_share_one_source(signed_in):
 
 
 def test_rules_never_move_stock_and_stay_unique(signed_in):
+    """Verify rules never move stock and stay unique."""
     before = (quantity(1, 1, A02), quantity(1, 1, B04))
     r = signed_in.post('/refills', data={'product_id': 1, 'shelf_id': A02, 'source_id': B04, 'refill_at': 3, 'target': 6},
                        follow_redirects=True)
@@ -111,6 +122,7 @@ def test_rules_never_move_stock_and_stay_unique(signed_in):
 
 
 def test_trigger_waits_until_shelf_is_low_enough(signed_in):
+    """Verify trigger waits until shelf is low enough."""
     rule = db.session.scalar(select(ShelfRule)); rule.refill_at = 2; db.session.commit()
     assert row()['status'] == 'met'  # 3 on the shelf, refill only at 2 or fewer
     assert 'Your shelves are at their configured targets.' in signed_in.get('/refills').get_data(as_text=True)
@@ -118,6 +130,7 @@ def test_trigger_waits_until_shelf_is_low_enough(signed_in):
 
 
 def test_duplicate_and_stale_confirmations(signed_in):
+    """Verify duplicate and stale confirmations."""
     t = token()
     for _ in range(2):
         move(signed_in, 2, token=t)
@@ -133,6 +146,7 @@ def test_duplicate_and_stale_confirmations(signed_in):
 
 
 def test_filters_and_staff(signed_in, client):
+    """Verify filters and staff."""
     assert 'No matching refills.' in signed_in.get('/refills?q=zzz').get_data(as_text=True)
     assert 'Move 2 units' in signed_in.get('/refills?q=OAT-001&dest=1&source=2&status=needs').get_data(as_text=True)
     assert 'No matching refills.' in signed_in.get('/refills?status=blocked').get_data(as_text=True)

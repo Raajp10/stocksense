@@ -160,7 +160,9 @@ def save_review(actor, ident, form):
         for key in keys:
             if not re.fullmatch(r'\d{1,5}',key): raise DomainError('Invalid product row.')
             # Read one field of the current line from the submitted form.
-            def get(field): return form.get(f'line_{key}_{field}','').strip()
+            def get(field):
+                """Look up the requested value in the parsed document."""
+                return form.get(f'line_{key}_{field}','').strip()
             location=whole(get('location_id'),1)
             scoped(Location,location,actor.store_id,True)
             product_id=get('product_id')

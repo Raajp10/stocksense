@@ -22,6 +22,7 @@ from app import create_app
 
 
 def main():
+    """Assemble the report or run this script’s command-line workflow."""
     if not os.getenv('GEMINI_API_KEY'):
         sys.exit('No GEMINI_API_KEY in .env. Get a free key at https://aistudio.google.com/apikey and add it.')
     app = create_app({'ASK_PROVIDER': 'gemini', 'BILL_GEMINI': 'always'})

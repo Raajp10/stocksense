@@ -12,6 +12,7 @@ TEXT='Supplier: Midwest Supplies\nInvoice: QUICK-1\nSKU,Description,Qty,Unit cos
 
 
 def quick_form(draft):
+    """Build a quick-receive form with the requested products."""
     data={'mode':'quick','version':str(draft.version),'token':uuid4().hex,'destination':'2','confirmed':'yes'}
     data['line_key']=[str(i) for i in range(len(draft.data['lines']))]
     for i,line in enumerate(draft.data['lines']):
@@ -21,6 +22,7 @@ def quick_form(draft):
 
 
 def test_owner_adds_complete_bill_without_company_or_catalog_fields(signed_in,owner):
+    """Verify owner adds complete bill without company or catalog fields."""
     draft,_=create_import(owner,TEXT,'bill.txt')
     response=signed_in.get(f'/imports/{draft.id}')
     assert b'Check your items' in response.data and b'name="supplier_name"' not in response.data
@@ -46,6 +48,7 @@ def test_owner_adds_complete_bill_without_company_or_catalog_fields(signed_in,ow
 
 
 def test_worker_uploads_checks_receives_without_owner_setup(client,app):
+    """Verify worker uploads checks receives without owner setup."""
     staff=db.session.get(User,2)
     client.post('/login',data={'email':'staff@test.test','password':'test-password'})
     response=client.post('/imports',data={'source_text':TEXT})
@@ -67,6 +70,7 @@ def test_worker_uploads_checks_receives_without_owner_setup(client,app):
 
 
 def test_unknown_supplier_is_not_required(signed_in,owner):
+    """Verify unknown supplier is not required."""
     draft,_=create_import(owner,'Oat milk 2 3.50 7.00\nTotal: 7.00','bill.txt')
     assert signed_in.post(f'/imports/{draft.id}',data=quick_form(draft)).status_code==302
     assert db.session.get(DocumentImport,draft.id).status=='received'
@@ -74,6 +78,7 @@ def test_unknown_supplier_is_not_required(signed_in,owner):
 
 
 def test_worker_cannot_open_or_mutate_another_workers_document(client,owner):
+    """Verify worker cannot open or mutate another workers document."""
     draft,_=create_import(owner,TEXT,'bill.txt')
     client.post('/login',data={'email':'staff@test.test','password':'test-password'})
     for path in [f'/imports/{draft.id}',f'/imports/{draft.id}/source']:
@@ -85,6 +90,7 @@ def test_worker_cannot_open_or_mutate_another_workers_document(client,owner):
 
 
 def test_quick_receive_preserves_totals_and_is_all_or_nothing(signed_in,owner):
+    """Verify quick receive preserves totals and is all or nothing."""
     draft,_=create_import(owner,TEXT,'bill.txt')
     form=quick_form(draft);form['line_1_quantity']='9'
     response=signed_in.post(f'/imports/{draft.id}',data=form)

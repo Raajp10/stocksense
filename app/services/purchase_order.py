@@ -19,6 +19,7 @@ def order_lines(order):
 
 
 def _money(cents):
+    """Format a saved unit cost or total in dollars."""
     return f'${cents // 100:,}.{cents % 100:02d}'
 
 

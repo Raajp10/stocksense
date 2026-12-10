@@ -30,6 +30,7 @@ def by_product(store_id, lo, hi):
     """{product id: dict(units, gross, discounts, refunds, refunded_units, net)} for sales and refunds in [lo, hi)."""
     out = {}
     def row(pid):
+        """Build one revenue report row from saved sales values."""
         return out.setdefault(pid, dict(units=0, gross=0, discounts=0, refunds=0, refunded_units=0, net=0))
     for pid, units, gross, discounts in db.session.execute(
             select(Sale.product_id, func.sum(Sale.quantity), func.sum(Sale.quantity * Sale.price_cents), func.sum(Sale.discount_cents))

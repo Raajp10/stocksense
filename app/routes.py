@@ -133,12 +133,25 @@ def logout():
 @login_required
 def index():
     """Dashboard (Overview): KPIs, sales chart, fastest/slowest sellers, recent activity."""
+    from .services.overview import overview, history
+    view = request.args.get("view", "overview")
+    if view not in {"overview", "tasks", "activity", "waste", "products", "profit", "slow", "risk"}:
+        abort(404)
+    if view in {"profit", "slow", "risk"} and current_user.role != "owner":
+        abort(403)
     try:
-        data = report(sid(), request.args.get("start"), request.args.get("end"))
+        data = overview(sid(), request.args.get("start"), request.args.get("end"), current_user.role == "owner")
     except DomainError as exc:
         fail(exc)
         return redirect(url_for("dashboard.index"))
-    return render_template("dashboard.html", data=data)
+    events = None
+    if view in {"activity", "waste"}:
+        all_dates = view == "activity" and request.args.get("all_dates") == "1"
+        events = history(sid(), None if all_dates else data["start"], None if all_dates else data["end"],
+                         request.args.get("q", "")[:150], "waste" if view == "waste" else None,
+                         max(1, request.args.get("page", 1, type=int)))
+    return render_template("dashboard.html" if view == "overview" else "overview_detail.html",
+                           data=data, view=view, events=events)
 
 
 @catalog.get("/products")
@@ -547,6 +560,9 @@ def restore(entity,ident):
 @owner_required
 def manage(entity,ident=None):
     """Owner settings pages for suppliers, locations and staff accounts (list, create, edit)."""
+    if entity=="staff":
+        from .team import manage_team
+        return manage_team(ident)
     if entity=="suppliers":  # suppliers have their own list / add / edit pages now
         return redirect(url_for("suppliers.edit",ident=ident) if ident else url_for("suppliers.list_suppliers"))
     model={"locations":Location,"staff":User}.get(entity)
@@ -733,6 +749,7 @@ def locations_stock():
 
 
 def _optional_whole(name, low=0, high=100_000):
+    """Parse an optional non-negative whole-number form field."""
     value = request.form.get(name, "").strip()
     return whole(value, low, high) if value else None
 
@@ -743,6 +760,7 @@ def locations_capacity():
     """Owner: set or clear a location's product slots and a product's space there."""
     from .services.locations import set_capacity
     def optional(name):
+        """Parse an optional capacity field from the submitted form."""
         value = request.form.get(name, "").strip()
         return whole(value, 1, 100_000) if value else 0
     try:
@@ -997,6 +1015,7 @@ REFILL_FILTERS = ("q", "dest", "source", "status")
 def _refill_filters(values):
     """Search and filters for the Refill shelves page, read from the URL or a submitted form."""
     def num(name):
+        """Parse a whole-number value for this inventory action."""
         v = values.get(name, "")
         return int(v) if v.isdigit() else None
     status = values.get("status", "open")
@@ -1239,6 +1258,7 @@ def reorder_review():
 @orders.get("/orders")
 @permission_required("purchasing")
 def order_list():
+    """Render the purchase-order list."""
     from .purchasing import list_page
     return list_page()
 
@@ -1257,6 +1277,7 @@ def _delivery_date(text):
 @orders.route("/orders/<int:ident>",methods=["GET","POST"])
 @permission_required("purchasing")
 def order_detail(ident):
+    """Render or process one purchase order."""
     from .purchasing import detail_page
     return detail_page(ident)
 
@@ -1362,6 +1383,7 @@ def order_export(ident):
         notes.append("Approved inside StockSense; not yet marked as sent to the supplier.")
     notes.append("Totals exclude tax and discounts; shipping is included only when entered. Lines without a saved unit cost say Cost unavailable.")
     def money_or(cents):
+        """Format a known price or mark its cost unavailable."""
         return f"{cents/100:.2f}" if cents else "Cost unavailable"
     return csv_response(f"order-{ident}",["Order","Status","Supplier","SKU","Product","Destination","Quantity ordered","Received","Cancelled","Outstanding","Unit cost","Line total","Supplier notes","Shipping","Estimated total USD"],
         [[ident,stage,supplier.name,find(Product,i.product_id).sku,find(Product,i.product_id).name,find(Location,i.destination_id).code,i.quantity,

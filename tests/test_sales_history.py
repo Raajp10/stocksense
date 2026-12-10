@@ -18,14 +18,17 @@ ZONE = ZoneInfo('America/Chicago')
 
 
 def today():
+    """Return the store’s current local date for this test."""
     return datetime.now(ZONE).date()
 
 
 def at_local(day, hour, minute=0):
+    """Build a timestamp at the specified store-local time."""
     return datetime(day.year, day.month, day.day, hour, minute, tzinfo=ZONE).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def carton(owner):
+    """Create carton stock and sales history for this test."""
     p = Product(store_id=1, supplier_id=1, sku='MLK-1L', name='Whole milk', unit='carton', cost_cents=100, price_cents=300, reorder_level=1)
     db.session.add(p); db.session.commit()
     execute(owner, 'receipt', dict(product_id=p.id, location_id=1, quantity=50, reason='Delivery'), uuid4().hex)
@@ -33,6 +36,7 @@ def carton(owner):
 
 
 def sell(owner, product_id, qty, when=None, source=None, location=1):
+    """Record a sale to prepare test stock or sales history."""
     if quantity(1, product_id, location) < qty:  # keep enough on the shelf for the test's sales
         execute(owner, 'receipt', dict(product_id=product_id, location_id=location, quantity=20, reason='Top up'), uuid4().hex)
     payload = dict(product_id=product_id, location_id=location, quantity=qty)
@@ -47,12 +51,14 @@ def sell(owner, product_id, qty, when=None, source=None, location=1):
 
 
 def csv_rows(response):
+    """Parse the downloaded CSV into rows for assertions."""
     lines = response.get_data(as_text=True).splitlines()
     start = next(i for i, l in enumerate(lines) if l.startswith('Type,'))
     return list(csv.DictReader(lines[start:]))
 
 
 def test_range_label_formats():
+    """Verify range label formats."""
     assert fmt_range(date(2026, 12, 2), date(2026, 12, 8)) == 'Dec 2–8, 2026'
     assert fmt_range(date(2026, 11, 28), date(2026, 12, 4)) == 'Nov 28 – Dec 4, 2026'
     assert fmt_range(date(2025, 12, 28), date(2026, 1, 3)) == 'Dec 28, 2025 – Jan 3, 2026'
@@ -60,6 +66,7 @@ def test_range_label_formats():
 
 
 def test_mixed_units_are_not_added_up(app, owner, signed_in):
+    """Verify mixed units are not added up."""
     milk = carton(owner)
     sell(owner, 1, 2); sell(owner, milk.id, 3)
     page = signed_in.get('/sales').get_data(as_text=True)
@@ -70,6 +77,7 @@ def test_mixed_units_are_not_added_up(app, owner, signed_in):
 
 
 def test_store_timezone_boundaries_and_empty_period(app, owner, signed_in):
+    """Verify store timezone boundaries and empty period."""
     d = today() - timedelta(days=3)
     late = sell(owner, 1, 1, at_local(d, 23, 30))   # still that local day
     sell(owner, 1, 2, at_local(d + timedelta(days=1), 0, 30))  # next local day
@@ -80,11 +88,13 @@ def test_store_timezone_boundaries_and_empty_period(app, owner, signed_in):
 
 
 def test_from_after_to_is_explained(app, signed_in):
+    """Verify from after to is explained."""
     page = signed_in.get(f'/sales?start={today().isoformat()}&end={(today() - timedelta(days=3)).isoformat()}', follow_redirects=True).get_data(as_text=True)
     assert 'is later than To' in page and 'Showing the last 7 days instead' in page
 
 
 def test_today_and_last_7_days_include_today(app, owner, signed_in):
+    """Verify today and last 7 days include today."""
     sell(owner, 1, 1)
     page = signed_in.get('/sales').get_data(as_text=True)
     assert 'includes today so far' in page and '“Last 7 days” and “Last 30 days” include today' in page
@@ -92,6 +102,7 @@ def test_today_and_last_7_days_include_today(app, owner, signed_in):
 
 
 def test_revenue_uses_price_at_sale_and_reconciles_with_records_csv_and_overview(app, owner, signed_in):
+    """Verify revenue uses price at sale and reconciles with records csv and overview."""
     milk = carton(owner)
     sell(owner, 1, 2); sell(owner, milk.id, 4)
     milk.price_cents = 999; db.session.commit()  # later price change must not rewrite history
@@ -106,6 +117,7 @@ def test_revenue_uses_price_at_sale_and_reconciles_with_records_csv_and_overview
 
 
 def test_filters_work_together_on_cards_breakdown_recent_and_csv(app, owner, signed_in):
+    """Verify filters work together on cards breakdown recent and csv."""
     milk = carton(owner)
     sell(owner, 1, 1, source='scan'); sell(owner, 1, 2); sell(owner, milk.id, 3, source='scan')
     data = history(1, {'source': 'scan'})
@@ -121,6 +133,7 @@ def test_filters_work_together_on_cards_breakdown_recent_and_csv(app, owner, sig
 
 
 def test_breakdown_sorts_by_revenue_or_quantity(app, owner, signed_in):
+    """Verify breakdown sorts by revenue or quantity."""
     milk = carton(owner)
     sell(owner, 1, 2)            # $11.00, 2 units
     sell(owner, milk.id, 3)      # $9.00, 3 cartons
@@ -130,6 +143,7 @@ def test_breakdown_sorts_by_revenue_or_quantity(app, owner, signed_in):
 
 
 def test_recent_sales_view_all_and_the_way_back(app, owner, signed_in):
+    """Verify recent sales view all and the way back."""
     for _ in range(12):
         sell(owner, 1, 1)
     page = signed_in.get('/sales?q=oat').get_data(as_text=True)
@@ -142,6 +156,7 @@ def test_recent_sales_view_all_and_the_way_back(app, owner, signed_in):
 
 
 def test_staff_cannot_see_sales_history(app, client):
+    """Verify staff cannot see sales history."""
     client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
     for path in ('/sales', '/sales/all', '/sales/export.csv'):
         assert client.get(path).status_code in (302, 403), path
@@ -150,11 +165,13 @@ def test_staff_cannot_see_sales_history(app, client):
 # ---- till imports: duplicates ----
 
 def till(rows):
+    """Create a sale through the test till workflow."""
     text = '\n'.join(','.join(map(str, r)) for r in rows) + '\n'
     return text.encode()
 
 
 def run_import(owner, data, name='till.csv', separate=False):
+    """Import the prepared sales file for assertions."""
     result = preview(1, read_rows(data, name), data)
     todo = [l for l in result['lines'] if 'error' not in l]
     if (result['blocked'] or result['nothing_new']) and not separate:
@@ -163,6 +180,7 @@ def run_import(owner, data, name='till.csv', separate=False):
 
 
 def test_receipt_ids_make_repeated_and_overlapping_imports_safe(app, owner):
+    """Verify receipt ids make repeated and overlapping imports safe."""
     d = (today() - timedelta(days=1)).isoformat()
     first = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, 'R-2', 'Oat milk', 2, '11.00']])
     result, out = run_import(owner, first)
@@ -179,6 +197,7 @@ def test_receipt_ids_make_repeated_and_overlapping_imports_safe(app, owner):
 
 
 def test_reports_without_receipt_ids_only_add_the_extra_quantity(app, owner):
+    """Verify reports without receipt ids only add the extra quantity."""
     d = (today() - timedelta(days=1)).isoformat()
     original = till([['Date', 'Item', 'Qty', 'Gross Sales'], [d, 'Oat milk', 2, '11.00']])  # midday export
     run_import(owner, original)
@@ -199,6 +218,7 @@ def test_reports_without_receipt_ids_only_add_the_extra_quantity(app, owner):
 
 
 def test_mixed_file_checks_receipt_lines_and_unreceipted_lines_separately(app, owner):
+    """Verify mixed file checks receipt lines and unreceipted lines separately."""
     d = (today() - timedelta(days=1)).isoformat()
     run_import(owner, till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, '', 'Oat milk', 2, '11.00']]))
     again = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-1', 'Oat milk', 1, '5.50'], [d, '', 'Oat milk', 3, '16.50'], [d, 'R-2', 'Oat milk', 1, '5.50']])
@@ -210,6 +230,7 @@ def test_mixed_file_checks_receipt_lines_and_unreceipted_lines_separately(app, o
 
 
 def test_discounts_and_net_sales_from_the_till(app, owner):
+    """Verify discounts and net sales from the till."""
     d = (today() - timedelta(days=1)).isoformat()
     data = till([['Date', 'Item', 'Qty', 'Gross Sales', 'Discounts', 'Net Sales'], [d, 'Oat milk', 2, '$11.00', '-$1.00', '$10.00']])
     result, out = run_import(owner, data)
@@ -222,6 +243,7 @@ def test_discounts_and_net_sales_from_the_till(app, owner):
 
 
 def test_import_page_reports_imported_skipped_and_failed(app, owner, signed_in):
+    """Verify import page reports imported skipped and failed."""
     d = (today() - timedelta(days=1)).isoformat()
     data = till([['Date', 'Receipt #', 'Item', 'Qty', 'Gross Sales'], [d, 'R-9', 'Oat milk', 1, '5.50'], [d, 'R-9', 'Mystery item', 1, '2.00']])
     page = signed_in.post('/sales/import', data={'sheet': (io.BytesIO(data), 'day.csv')}, content_type='multipart/form-data').get_data(as_text=True)

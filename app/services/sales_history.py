@@ -22,6 +22,7 @@ RECENT = 10
 
 
 def fmt_date(d):
+    """Format a business date for sales history."""
     return f"{d:%b} {d.day}, {d.year}"
 
 
@@ -37,6 +38,7 @@ def fmt_range(start, end):
 
 
 def reference_of(op, source):
+    """Return the source reference associated with a sale."""
     result = op.result or {}
     if source == "imported":
         bits = [result.get("file") or "Till report"]
@@ -84,6 +86,7 @@ def history(store_id, args):
     lo, hi = utc_bounds(f["start"], f["end"] + timedelta(days=1), store.timezone)
 
     def narrow(query, product_col):
+        """Filter the sales records to the requested scope."""
         if f["q"]:
             like = f"%{f['q'].lower()}%"
             query = query.where(or_(func.lower(Product.name).like(like), func.lower(Product.sku).like(like)))

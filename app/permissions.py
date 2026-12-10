@@ -15,6 +15,7 @@ ALWAYS = ("Find products, scan and see stock levels and locations", "Record sale
 
 
 def _staff():
+    """Check whether the user has the staff role."""
     return db.session.scalars(select(User).where(User.store_id == current_user.store_id, User.role == "staff")
                               .order_by(User.active.desc(), func.lower(User.name))).all()
 
@@ -36,6 +37,7 @@ def _history(person_ids):
 @access.get("/settings/staff-permissions")
 @owner_required
 def permissions():
+    """Return the permissions available to this store user."""
     people = _staff()
     return render_template("staff_permissions.html", people=people, granted={p.id: granted(p) for p in people},
                            permissions=PERMISSIONS, defaults=DEFAULTS, always=ALWAYS, owner_only=OWNER_ONLY,
@@ -45,6 +47,7 @@ def permissions():
 @access.post("/settings/staff-permissions/<int:ident>")
 @owner_required
 def save(ident):
+    """Save the requested permission settings."""
     try:
         actor = lock_store(current_user, owner=True)
         person = db.session.scalar(select(User).where(User.id == ident, User.store_id == actor.store_id))

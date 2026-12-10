@@ -20,14 +20,17 @@ purchasing = Blueprint('purchasing', __name__)
 
 
 def records(model):
+    """Return store-scoped rows of the requested model."""
     return list(db.session.scalars(select(model).where(model.store_id == current_user.store_id)))
 
 
 def serializer():
+    """Create the signer used for short-lived purchase reviews."""
     return URLSafeTimedSerializer(current_app.secret_key, salt='purchase-review-v1')
 
 
 def parse_date(value):
+    """Parse an optional date field or reject an invalid date."""
     try:
         return date.fromisoformat(value) if value else None
     except ValueError:
@@ -35,6 +38,7 @@ def parse_date(value):
 
 
 def owner():
+    """Require the current user to be a store owner."""
     if current_user.role != 'owner':
         abort(403)
 
@@ -59,6 +63,7 @@ def list_url():
 @purchasing.route('/orders/new', methods=['GET', 'POST'])
 @permission_required('purchasing')
 def new():
+    """Create a manual purchase-order draft for the selected supplier."""
     owner()
     if request.method == 'POST':
         try:
@@ -73,6 +78,7 @@ def new():
 
 
 def detail_page(ident):
+    """Display or process actions on one purchase order."""
     order = db.session.scalar(select(PurchaseOrder).where(PurchaseOrder.id==ident, PurchaseOrder.store_id==current_user.store_id))
     if order is None:
         abort(404)
@@ -166,4 +172,5 @@ def detail_page(ident):
 
 @purchasing.app_context_processor
 def _list_link():
+    """Build the current purchase-order list URL with updated filters."""
     return dict(po_list_url=list_url)

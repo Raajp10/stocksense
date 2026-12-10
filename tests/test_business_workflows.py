@@ -30,10 +30,13 @@ Total: 57.00
 '''
 
 
-def key(): return uuid4().hex
+def key():
+    """Return the test’s product-location key."""
+    return uuid4().hex
 
 
 def review_form(draft):
+    """Build a stock-review form with the current revision."""
     data=draft.data
     form=MultiDict({'version':str(draft.version),'supplier_id':'1',**data['metadata']})
     for i,line in enumerate(data['lines']):
@@ -44,16 +47,19 @@ def review_form(draft):
 
 
 def ready_import(owner,text=TEXT):
+    """Create an import ready for review and receiving."""
     draft,_=create_import(owner,text,'test receipt.txt')
     save_review(owner,draft.id,review_form(draft))
     return db.session.get(DocumentImport,draft.id)
 
 
 def counted_form(session,quantity='2'):
+    """Fill the stock-count form with the supplied observations."""
     return MultiDict({'revision':str(len(session.events)),**{f'count_{line.id}':quantity for line in session.lines}})
 
 
 def test_table_parse_supplier_and_amounts():
+    """Verify table parse supplier and amounts."""
     data=parse_text(TEXT)
     assert data['metadata']['supplier_name']=='Supplier'
     assert data['metadata']['email']=='orders@supplier.test'
@@ -70,11 +76,13 @@ def test_table_parse_supplier_and_amounts():
  ('Oat milk 12',('Oat milk','12','')),
  ('Oat milk 3.50',('Oat milk','','3.50'))])
 def test_receipt_row_variants(row,expected):
+    """Verify receipt row variants."""
     data=parse_text('Supplier: Example\n'+row)
     assert (data['lines'][0]['name'],data['lines'][0]['quantity'],data['lines'][0]['cost'])==expected
 
 
 def test_saved_html_email_is_text_only():
+    """Verify saved html email is text only."""
     message=EmailMessage();message['From']='Midwest Dairy <orders@midwest.test>';message['Subject']='Invoice: EMAIL-1'
     message.set_content('<script>bad()</script><table><tr><th>Description</th><th>Qty</th><th>Unit cost</th></tr><tr><td>Oat milk</td><td>4</td><td>3.50</td></tr></table>',subtype='html')
     text=extract_document(message.as_bytes(),'invoice.eml')
@@ -84,6 +92,7 @@ def test_saved_html_email_is_text_only():
 
 
 def test_text_pdf_extraction():
+    """Verify text pdf extraction."""
     from reportlab.pdfgen.canvas import Canvas
     data=BytesIO();canvas=Canvas(data)
     canvas.drawString(50,750,'Supplier: Example Dairy')
@@ -95,6 +104,7 @@ def test_text_pdf_extraction():
 
 @pytest.mark.parametrize('extension',['png','pdf'])
 def test_real_photo_and_scanned_pdf_ocr(extension):
+    """Verify real photo and scanned pdf ocr."""
     image=Image.new('RGB',(1800,800),'white');draw=ImageDraw.Draw(image)
     for i,text in enumerate(['Supplier: Example Dairy','Invoice: OCR-100','Oat milk 12 3.50 42.00']):
         draw.text((70,80+i*140),text,fill='black',font_size=48)
@@ -105,6 +115,7 @@ def test_real_photo_and_scanned_pdf_ocr(extension):
 
 
 def test_import_is_read_only_until_confirmed_and_received_once(app,owner):
+    """Verify import is read only until confirmed and received once."""
     draft,created=create_import(owner,TEXT,'receipt.txt')
     assert created and quantity(1,1)==8
     assert draft.data['lines'][0]['product_id']=='1'
@@ -123,10 +134,12 @@ def test_import_is_read_only_until_confirmed_and_received_once(app,owner):
 
 
 def test_import_atomic_failure_no_new_product_or_partial_stock(app,owner,monkeypatch):
+    """Verify import atomic failure no new product or partial stock."""
     draft=ready_import(owner)
     import app.services.inventory as inventory
     original=inventory.move
     def fail(actor,op,product,location,delta,reason,kind=None):
+        """Simulate the backend failure expected by this test."""
         if product.sku=='TEA-NEW': raise RuntimeError('Injected final line failure')
         return original(actor,op,product,location,delta,reason,kind)
     monkeypatch.setattr(inventory,'move',fail)
@@ -137,6 +150,7 @@ def test_import_atomic_failure_no_new_product_or_partial_stock(app,owner,monkeyp
 
 
 def test_document_order_does_not_add_stock_and_owner_can_explain_override(app,owner):
+    """Verify document order does not add stock and owner can explain override."""
     draft=ready_import(owner)
     oid=create_document_order(owner,draft.id,draft.version)
     assert create_document_order(owner,draft.id,draft.version)==oid
@@ -151,6 +165,7 @@ def test_document_order_does_not_add_stock_and_owner_can_explain_override(app,ow
 
 
 def test_foreign_product_location_and_stale_review_rejected(app,owner):
+    """Verify foreign product location and stale review rejected."""
     draft,_=create_import(owner,TEXT,'receipt.txt')
     form=review_form(draft);form['line_0_product_id']='2'
     with pytest.raises(DomainError): save_review(owner,draft.id,form)
@@ -162,6 +177,7 @@ def test_foreign_product_location_and_stale_review_rejected(app,owner):
 
 
 def test_reference_duplicate_blocks_different_document_source(app,owner):
+    """Verify reference duplicate blocks different document source."""
     draft=ready_import(owner);execute(owner,'document_receipt',{'draft_id':draft.id,'version':draft.version},key())
     # Change source text while keeping supplier and invoice reference.
     second=ready_import(owner,TEXT.replace('Green tea','Green tea extra').replace('TEA-NEW','TEA-SECOND'))
@@ -171,6 +187,7 @@ def test_reference_duplicate_blocks_different_document_source(app,owner):
 
 
 def test_multi_product_location_stocktake_review_and_idempotency(app,owner):
+    """Verify multi product location stocktake review and idempotency."""
     extra=Product(store_id=1,supplier_id=1,sku='COUNT-EXTRA',name='Extra counted product')
     db.session.add(extra);db.session.commit()
     session=create_session(owner,'Annual review','Physical annual review',[1,extra.id],[1,2],2,True)
@@ -187,6 +204,7 @@ def test_multi_product_location_stocktake_review_and_idempotency(app,owner):
 
 
 def test_sale_after_count_is_kept_and_movement_during_count_needs_recount(app,owner):
+    """Verify sale after count is kept and movement during count needs recount."""
     session=create_session(owner,'Cycle count','Check shelves',[1],[1,2],2)
     record_counts(db.session.get(User,2),session.id,counted_form(session),True)  # counts 2 at A-02 (expected 3), 2 at B-04 (expected 5)
     execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),key())       # recorded AFTER the count
@@ -209,6 +227,7 @@ def test_sale_after_count_is_kept_and_movement_during_count_needs_recount(app,ow
 
 
 def test_stocktake_requires_complete_counts_and_current_revision(app,owner):
+    """Verify stocktake requires complete counts and current revision."""
     session=create_session(owner,'Annual','Review',[1],[1,2])
     with pytest.raises(DomainError): record_counts(owner,session.id,MultiDict({'revision':str(len(session.events))}),True)
     form=counted_form(session)
@@ -218,6 +237,7 @@ def test_stocktake_requires_complete_counts_and_current_revision(app,owner):
 
 
 def test_import_and_count_roles_and_blind_expected_data(client,owner):
+    """Verify import and count roles and blind expected data."""
     session=create_session(owner,'Blind sheet','Independent count',[1],[1,2],2,True)
     client.post('/login',data={'email':'staff@test.test','password':'test-password'})
     assert client.get('/imports').status_code==200
@@ -231,6 +251,7 @@ def test_import_and_count_roles_and_blind_expected_data(client,owner):
 
 
 def test_new_business_pages_render(signed_in,owner):
+    """Verify new business pages render."""
     draft,_=create_import(owner,TEXT,'receipt.txt')
     for path in ['/imports',f'/imports/{draft.id}','/stocktakes','/counts','/counts?individual=1','/products?view=cards','/products?view=table','/products?category=General&status=low']:
         response=signed_in.get(path)
@@ -240,6 +261,7 @@ def test_new_business_pages_render(signed_in,owner):
 
 
 def test_counting_window_refreshes_old_request_without_changing_stock(app,owner):
+    """Verify counting window refreshes old request without changing stock."""
     from app.services.stocktakes import start_counting
     sheet=create_session(owner,'Planned review','Count tomorrow',[1],[1],2)
     execute(owner,'sale',dict(product_id=1,location_id=1,quantity=1),key())
@@ -251,6 +273,7 @@ def test_counting_window_refreshes_old_request_without_changing_stock(app,owner)
 
 
 def test_supplier_details_can_be_explicitly_updated(app,owner):
+    """Verify supplier details can be explicitly updated."""
     draft,_=create_import(owner,TEXT,'supplier update.txt')
     form=review_form(draft);form['update_supplier']='yes'
     save_review(owner,draft.id,form)
@@ -261,6 +284,7 @@ def test_supplier_details_can_be_explicitly_updated(app,owner):
 
 
 def test_archived_product_restores_with_working_actions_and_stable_qr(signed_in):
+    """Verify archived product restores with working actions and stable qr."""
     p=Product(store_id=1,supplier_id=1,sku='RESTORE',name='Restorable product',archived=True)
     db.session.add(p);db.session.commit();token=p.qr_token
     html=signed_in.get(f'/products/{p.id}').data
@@ -272,6 +296,7 @@ def test_archived_product_restores_with_working_actions_and_stable_qr(signed_in)
 
 
 def test_active_count_sheet_blocks_archival(signed_in,owner):
+    """Verify active count sheet blocks archival."""
     p=Product(store_id=1,supplier_id=1,sku='REVIEW',name='Pending review product')
     db.session.add(p);db.session.commit()
     sheet=create_session(owner,'Count this item','Physical review',[p.id],[1])
@@ -285,6 +310,7 @@ def test_active_count_sheet_blocks_archival(signed_in,owner):
 
 
 def test_restore_is_owner_and_store_scoped(client):
+    """Verify restore is owner and store scoped."""
     client.post('/login',data={'email':'staff@test.test','password':'test-password'})
     assert client.post('/products/1/restore').status_code==403
     client.post('/logout');client.post('/login',data={'email':'owner@test.test','password':'test-password'})

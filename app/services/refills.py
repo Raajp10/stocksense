@@ -18,6 +18,7 @@ STATUS_LABELS = {"needs": "Needs refill", "partial": "Partial refill", "blocked"
 
 
 def _stock(store_id):
+    """Return the quantity available at the requested location."""
     return {(p, l): q for p, l, q in db.session.execute(select(StockBalance.product_id, StockBalance.location_id,
             StockBalance.quantity).where(StockBalance.store_id == store_id))}
 
@@ -46,6 +47,7 @@ def suggestions(store_id, include_paused=False):
         triggered = needed > 0 and current <= trigger(rule)
         # Eligible sources: preferred first, then any other active, available place holding this product.
         def usable(loc):
+            """Check whether this place can be used for the product."""
             return not loc.archived and loc.status != "unavailable" and loc.id != dest.id
         others = sorted((l for l in places.values() if usable(l) and l.id != preferred.id
                          and stock.get((p.id, l.id), 0) > 0), key=lambda l: -stock.get((p.id, l.id), 0))
@@ -158,6 +160,7 @@ def save_rule(store_id, values, rule_id=None):
 
 
 def rule_sentence(rule, product, dest, source):
+    """Describe when a refill rule asks staff to move stock."""
     return (f"When {product.name.lower()} on {dest.code} reaches {units(trigger(rule), product.unit)} or fewer, "
             f"suggest refilling to {units(rule.target, product.unit)} from {source.code}.")
 
@@ -177,6 +180,7 @@ def recent(store_id, limit=5):
 
 
 def destinations(store_id):
+    """List the suitable destinations for a refill."""
     return [l for l in db.session.scalars(select(Location).where(Location.store_id == store_id, Location.archived.is_(False))
                                           .order_by(Location.code)) if place_type(l) != "backroom"]
 

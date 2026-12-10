@@ -22,6 +22,7 @@ def upgrade():
 
 
 def downgrade():
+    """Reverse the refill rules schema changes."""
     with op.batch_alter_table('shelf_rule', schema=None,
                               table_args=(sa.CheckConstraint("target >= 0 AND shelf_id != source_id"),)) as batch_op:
         batch_op.drop_column('paused')

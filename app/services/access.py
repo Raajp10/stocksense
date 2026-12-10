@@ -36,6 +36,7 @@ def granted(user):
 
 
 def can(user, key):
+    """Check whether the actor may perform this protected action."""
     if key not in PERMISSIONS:
         raise KeyError(key)
     return key in granted(user)
@@ -49,8 +50,10 @@ def clean(values):
 def permission_required(key):
     """Route decorator: signed in, and an owner or a staff member with `key`. Others get a 403 page saying who to ask."""
     def decorator(view):
+        """Wrap a route with the requested permission check."""
         @wraps(view)
         def wrapped(*args, **kwargs):
+            """Reject a request when its actor lacks the required permission."""
             if not current_user.is_authenticated:
                 return redirect(url_for("auth.login_view", next=request.full_path))
             if not can(current_user, key):
@@ -61,4 +64,5 @@ def permission_required(key):
 
 
 def hide_money(user):
+    """Suppress cost and revenue values for users without access."""
     return not can(user, "see_money")

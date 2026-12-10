@@ -74,7 +74,9 @@ def collect(actor,question,context=None,prepared=None):
     plan=prepared if prepared is not None else local_plan(question,context,today)
     start,end=date_range(plan,today);lo,hi=utc_bounds(start,end+timedelta(days=1),store.timezone)
     facts=[]
-    def add(ident,title,url,text): facts.append({'id':ident,'title':title,'url':url,'text':text})
+    def add(ident,title,url,text):
+        """Add this piece of content to the retrieval index."""
+        facts.append({'id':ident,'title':title,'url':url,'text':text})
     products=db.session.scalars(select(Product).where(Product.store_id==actor.store_id,Product.archived.is_(False)).order_by(Product.id).limit(200)).all()
     pids=[p.id for p in products]
     suppliers=db.session.scalars(select(Supplier).where(Supplier.store_id==actor.store_id,Supplier.archived.is_(False)).order_by(Supplier.id).limit(100)).all()

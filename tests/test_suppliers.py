@@ -12,6 +12,7 @@ BASE = dict(name='Fresh Dairy Co', contact='Maya Lin', email='orders@freshdairy.
 
 
 def png(size=(60, 40), fmt='PNG'):
+    """Generate a small PNG logo fixture."""
     data = BytesIO()
     Image.new('RGB', size, 'green').save(data, fmt)
     data.seek(0)
@@ -19,14 +20,17 @@ def png(size=(60, 40), fmt='PNG'):
 
 
 def supplier(name):
+    """Create a supplier for this test."""
     return db.session.scalar(select(Supplier).where(Supplier.store_id == 1, Supplier.name == name))
 
 
 def count():
+    """Count stock movements matching this test’s scope."""
     return db.session.scalar(select(func.count(Supplier.id)).where(Supplier.store_id == 1))
 
 
 def test_list_first_with_add_button_and_no_inline_form(signed_in):
+    """Verify list first with add button and no inline form."""
     page = signed_in.get('/suppliers').get_data(as_text=True)
     assert '+ Add supplier' in page and 'name="name"' not in page and 'Supplier' in page and 'Open' in page
     form = signed_in.get('/suppliers/new').get_data(as_text=True)
@@ -37,6 +41,7 @@ def test_list_first_with_add_button_and_no_inline_form(signed_in):
 
 
 def test_create_persists_after_refresh_and_logs_who(app, signed_in):
+    """Verify create persists after refresh and logs who."""
     response = signed_in.post('/suppliers/new', data=BASE)
     s = supplier('Fresh Dairy Co')
     assert response.status_code == 302 and response.headers['Location'].endswith(f'/suppliers/{s.id}')
@@ -51,6 +56,7 @@ def test_create_persists_after_refresh_and_logs_who(app, signed_in):
 
 
 def test_validation_rejects_blank_name_and_bad_email_without_saving(app, signed_in):
+    """Verify validation rejects blank name and bad email without saving."""
     before = count()
     blank = signed_in.post('/suppliers/new', data=dict(BASE, name='  '))
     assert blank.status_code == 422 and "Enter the supplier&#39;s name." in blank.get_data(as_text=True)
@@ -62,6 +68,7 @@ def test_validation_rejects_blank_name_and_bad_email_without_saving(app, signed_
 
 
 def test_likely_duplicate_warns_and_needs_confirmation_never_merges(app, signed_in):
+    """Verify likely duplicate warns and needs confirmation never merges."""
     signed_in.post('/suppliers/new', data=BASE)
     warned = signed_in.post('/suppliers/new', data=dict(BASE, name='The Fresh Dairy Co.'))
     assert warned.status_code == 409 and 'looks like a supplier you already have' in warned.get_data(as_text=True)
@@ -71,6 +78,7 @@ def test_likely_duplicate_warns_and_needs_confirmation_never_merges(app, signed_
 
 
 def test_edit_shows_saved_values_persists_and_audits_lead_time(app, signed_in):
+    """Verify edit shows saved values persists and audits lead time."""
     page = signed_in.get('/suppliers/1/edit').get_data(as_text=True)
     assert 'Edit Supplier' in page and 'Save changes' in page and 'value="3"' in page and 'data-unsaved-guard' in page
     data = dict(name='Supplier', contact='Ana', email='', phone='', lead_time_days='9', safety_days='1', address='1 Main St', notes='Calls back on Mondays')
@@ -85,6 +93,7 @@ def test_edit_shows_saved_values_persists_and_audits_lead_time(app, signed_in):
 
 
 def test_cancel_and_unchanged_save_make_no_change(app, signed_in):
+    """Verify cancel and unchanged save make no change."""
     before = db.session.get(Supplier, 1).activity
     assert 'href="/suppliers" data-cancel' in signed_in.get('/suppliers/1/edit').get_data(as_text=True)
     data = dict(name='Supplier', contact='', email='', phone='', lead_time_days='3', safety_days='2', address='', notes='')
@@ -94,6 +103,7 @@ def test_cancel_and_unchanged_save_make_no_change(app, signed_in):
 
 
 def test_lead_time_change_updates_reorder_suggestion(app, owner, signed_in):
+    """Verify lead time change updates reorder suggestion."""
     sell(owner, 2)
     short = row()
     data = dict(name='Supplier', contact='', email='', phone='', lead_time_days='20', safety_days='2', address='', notes='')
@@ -104,6 +114,7 @@ def test_lead_time_change_updates_reorder_suggestion(app, owner, signed_in):
 
 
 def test_logo_upload_replace_remove_and_type_check(app, signed_in):
+    """Verify logo upload replace remove and type check."""
     uploads = Path(app.config['UPLOAD_DIR'])
     base = dict(name='Supplier', contact='', email='', phone='', lead_time_days='3', safety_days='2', address='', notes='')
     signed_in.post('/suppliers/1/edit', data=dict(base, logo=(png(), 'logo.png')), content_type='multipart/form-data')
@@ -129,6 +140,7 @@ def test_logo_upload_replace_remove_and_type_check(app, signed_in):
 
 
 def test_archive_explains_blocks_while_in_use_keeps_history_and_restores(app, owner, signed_in):
+    """Verify archive explains blocks while in use keeps history and restores."""
     blocked = signed_in.get('/suppliers/1/archive').get_data(as_text=True)
     assert "Can't archive yet" in blocked and 'Oat milk' in blocked and 'Archive supplier' not in blocked
     assert signed_in.post('/suppliers/1/archive').status_code == 200
@@ -155,6 +167,7 @@ def test_archive_explains_blocks_while_in_use_keeps_history_and_restores(app, ow
 
 
 def test_staff_and_other_stores_are_denied(app, client):
+    """Verify staff and other stores are denied."""
     client.post('/login', data={'email': 'staff@test.test', 'password': 'test-password'})
     for path in ['/suppliers', '/suppliers/new', '/suppliers/1', '/suppliers/1/edit', '/suppliers/1/archive', '/manage/suppliers']:
         assert client.get(path).status_code == 403, path
@@ -171,6 +184,7 @@ def test_staff_and_other_stores_are_denied(app, client):
 
 
 def test_product_form_new_supplier_is_logged(app, signed_in):
+    """Verify product form new supplier is logged."""
     data = dict(name='Tea', sku='TEA-1', category='Drinks', unit='unit', supplier_id='__new__', supplier_new='Leaf Traders',
                 price='2.00', cost='1.00', reorder_level='1', opening_quantity='0', opening_location_id='1')
     assert signed_in.post('/products/new', data=data).status_code == 302

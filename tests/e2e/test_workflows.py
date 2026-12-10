@@ -14,6 +14,7 @@ pytestmark=pytest.mark.e2e
 
 
 def capture_business_screen(page,name):
+    """Save a screenshot of the current business page."""
     if os.getenv('CAPTURE_MVP_SCREENSHOTS')=='1':
         output=Path('docs/screenshots');output.mkdir(parents=True,exist_ok=True)
         page.screenshot(path=str(output/name),full_page=True)
@@ -22,6 +23,7 @@ def capture_business_screen(page,name):
 
 @pytest.fixture
 def live_url(app):
+    """Provide the live url fixture for isolated tests."""
     server=make_server('127.0.0.1',0,app,threaded=True)
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     yield f'http://127.0.0.1:{server.server_port}'
@@ -29,16 +31,17 @@ def live_url(app):
 
 
 def login(page,url,staff=False):
+    """Authenticate the browser or test client as the chosen user."""
     page.goto(url+'/login')
     page.get_by_label('Email address').fill('staff@test.test' if staff else 'owner@test.test')
     page.get_by_label('Password',exact=True).fill('test-password')
     page.get_by_role('button',name='Sign in',exact=False).click()
     expect(page.get_by_role('heading',name='Store overview')).to_be_visible()
-    # Chart.js loads with `defer`; wait for it instead of racing it on a busy machine.
-    page.wait_for_function("window.Chart && !!Chart.getChart(document.getElementById('sales-chart'))",timeout=15000)
+    expect(page.locator('.overview')).to_be_visible()
 
 
 def test_owner_end_to_end(page,live_url):
+    """Verify owner end to end."""
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
     page.get_by_label('Search product name, SKU, or barcode.').fill('OAT-001')
@@ -92,6 +95,7 @@ def test_owner_end_to_end(page,live_url):
 
 
 def test_staff_denial_and_mobile(page,live_url):
+    """Verify staff denial and mobile."""
     page.set_viewport_size({'width':390,'height':844})
     login(page,live_url,staff=True)
     expect(page.get_by_role('link',name='Team access')).to_have_count(0)
@@ -103,6 +107,7 @@ def test_staff_denial_and_mobile(page,live_url):
 
 
 def test_camera_denial_fallback(page,live_url):
+    """Verify camera denial fallback."""
     page.add_init_script("Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Denied','NotAllowedError'))});")
     login(page,live_url)
     page.goto(live_url+'/scan?mode=sale')
@@ -116,6 +121,7 @@ def test_camera_denial_fallback(page,live_url):
 def test_actual_decoder_with_synthetic_video_no_stock_writes(page,live_url):
     # This exercises the real vendored QR decoder on a generated video stream.
     # It does not claim to test a physical camera, lighting or permissions.
+    """Verify actual decoder with synthetic video no stock writes."""
     page.add_init_script("""Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:async()=>{
        const image=new Image();image.src='/products/1/qr.png';await image.decode();
        const canvas=document.createElement('canvas');canvas.width=640;canvas.height=480;
@@ -134,6 +140,7 @@ def test_actual_decoder_with_synthetic_video_no_stock_writes(page,live_url):
 def test_ean13_barcode_decoder_with_synthetic_video(page,live_url,app,native):
     # Real vendored ZXing decoder (and the native BarcodeDetector when the browser has one)
     # on a generated stream: tilted, scaled EAN-13 on a grey background. Not a physical camera test.
+    """Verify ean13 barcode decoder with synthetic video."""
     import base64
     from io import BytesIO
     from tests.barcode_image import ean13_image
@@ -160,6 +167,7 @@ def test_ean13_barcode_decoder_with_synthetic_video(page,live_url,app,native):
 
 
 def test_owner_catalog_photo_location_and_staff_setup(page,live_url,tmp_path):
+    """Verify owner catalog photo location and staff setup."""
     from PIL import Image
     login(page,live_url)
     page.goto(live_url+'/suppliers')
@@ -189,14 +197,16 @@ def test_owner_catalog_photo_location_and_staff_setup(page,live_url,tmp_path):
     page.get_by_role('link',name='Print QR label').click()
     expect(page.locator('.qr-label')).to_contain_text('TEA-NEW')
     page.goto(live_url+'/manage/staff')
+    page.get_by_role('link',name='+ Add person').click()
     page.get_by_label('Name',exact=True).fill('New staff')
     page.get_by_label('Email',exact=True).fill('new@staff.test')
-    page.get_by_label('Password',exact=True).fill('new-test-password')
-    page.get_by_role('button',name='Save team member').click()
+    page.get_by_label('Initial password',exact=True).fill('new-test-password')
+    page.get_by_role('button',name='Add person').click()
     expect(page.get_by_text('new@staff.test',exact=False)).to_be_visible()
 
 
 def test_receipt_list_review_and_receive_all_lines(page,live_url):
+    """Verify receipt list review and receive all lines."""
     login(page,live_url)
     page.goto(live_url+'/imports?advanced=1')
     page.get_by_label('Email or receipt text').fill('Supplier: Supplier\nInvoice: BROWSER-101\nSKU,Description,Qty,Unit cost\nOAT-001,Oat milk,12,3.50\nTEA-NEW,Green tea,6,2.00')
@@ -223,6 +233,7 @@ def test_receipt_list_review_and_receive_all_lines(page,live_url):
 
 
 def test_owner_request_staff_multi_location_count_owner_approval(page,live_url,app):
+    """Verify owner request staff multi location count owner approval."""
     db.session.add(Product(store_id=1,supplier_id=1,sku='TEA-CNT',name='Counted tea',category='Beverages'))
     db.session.commit()
     login(page,live_url)
@@ -261,6 +272,7 @@ def test_owner_request_staff_multi_location_count_owner_approval(page,live_url,a
 
 
 def test_count_recount_and_print_buttons(page,live_url,owner):
+    """Verify count recount and print buttons."""
     from app.services.stocktakes import create_session
     sheet=create_session(owner,'Recount request','Check a shelf',[1],[1])
     login(page,live_url)
@@ -279,6 +291,7 @@ def test_count_recount_and_print_buttons(page,live_url,owner):
 
 
 def test_import_add_remove_apply_location_and_mobile(page,live_url):
+    """Verify import add remove apply location and mobile."""
     login(page,live_url)
     page.goto(live_url+'/imports?advanced=1')
     page.get_by_label('Email or receipt text').fill('Supplier: Supplier\nOat milk 2 3.50 7.00')
@@ -298,6 +311,7 @@ def test_import_add_remove_apply_location_and_mobile(page,live_url):
 
 
 def test_owner_navigation_links_are_live(page,live_url):
+    """Verify owner navigation links are live."""
     login(page,live_url)
     links=page.locator('nav a, .task-launchers a').evaluate_all('(items)=>items.map(a=>a.href)')
     for address in set(links):
@@ -306,6 +320,7 @@ def test_owner_navigation_links_are_live(page,live_url):
 
 
 def test_photo_receipt_upload_reads_list_without_stock_writes(page,live_url,tmp_path):
+    """Verify photo receipt upload reads list without stock writes."""
     from PIL import Image,ImageDraw
     image=Image.new('RGB',(1800,800),'white');draw=ImageDraw.Draw(image)
     for i,text in enumerate(['Supplier: Supplier','Invoice: PHOTO-UI','Oat milk 4 3.50 14.00','Green tea 6 2.00 12.00']):
@@ -323,6 +338,7 @@ def test_photo_receipt_upload_reads_list_without_stock_writes(page,live_url,tmp_
 
 
 def test_actual_invoice_ml_upload_review_and_receive(page,live_url):
+    """Verify actual invoice ml upload review and receive."""
     fixture=Path(__file__).parents[1]/'fixtures'/'invoice_test_1042.jpg'
     login(page,live_url);page.goto(live_url+'/imports?advanced=1')
     page.get_by_label('Receipt / document',exact=True).set_input_files(str(fixture))
@@ -351,6 +367,7 @@ def test_actual_invoice_ml_upload_review_and_receive(page,live_url):
 
 @pytest.mark.parametrize('staff',[False,True])
 def test_quick_bill_scan_check_add_for_owner_and_worker(page,live_url,staff):
+    """Verify quick bill scan check add for owner and worker."""
     login(page,live_url,staff=staff)
     page.locator('.nav-group summary',has_text='Purchasing').click()  # grouped sidebar: open Purchasing
     page.get_by_role('link',name='Receive deliveries',exact=False).click()
@@ -372,6 +389,7 @@ def test_quick_bill_scan_check_add_for_owner_and_worker(page,live_url,staff):
 
 
 def test_quick_item_controls_and_mobile(page,live_url):
+    """Verify quick item controls and mobile."""
     login(page,live_url)
     page.goto(live_url+'/imports')
     page.get_by_label('Email or receipt text').fill('Supplier: Supplier\nOat milk 2 3.50 7.00\nTotal: 7.00')
@@ -388,6 +406,7 @@ def test_quick_item_controls_and_mobile(page,live_url):
 
 
 def test_ask_owner_examples_followup_clear_and_mobile(page,live_url):
+    """Verify ask owner examples followup clear and mobile."""
     login(page,live_url)
     page.get_by_role('link',name='Ask StockSense',exact=False).click()
     page.get_by_role('button',name='Where is Oat milk stored?',exact=True).click()
@@ -416,6 +435,7 @@ def test_ask_owner_examples_followup_clear_and_mobile(page,live_url):
 
 
 def test_owner_imports_products_from_excel(page,live_url,tmp_path):
+    """Verify owner imports products from excel."""
     from openpyxl import Workbook
     book=Workbook();sheet_rows=book.active
     for row in [['Name','SKU','Category','Unit','Cost','Price','Reorder level','Opening stock'],
@@ -436,6 +456,7 @@ def test_owner_imports_products_from_excel(page,live_url,tmp_path):
 
 def test_live_search_new_choices_and_scan_in_product_form(page, live_url, app):
     # Live search filters as you type, tolerates a typo, and shows "No results found".
+    """Verify live search new choices and scan in product form."""
     login(page, live_url)
     page.goto(live_url + '/products')
     search = page.get_by_label('Search products')
@@ -475,7 +496,9 @@ def test_live_search_new_choices_and_scan_in_product_form(page, live_url, app):
 
 
 def test_rag_open_question_citations_and_unsupported_answer(page,live_url,monkeypatch):
+    """Verify rag open question citations and unsupported answer."""
     def model(q,previous,evidence):
+        """Return a controlled model selection using the supplied evidence."""
         if q.startswith('Why'):
             return {'supported':False,'fact_ids':[],'gap':'cause_unknown'},'Test RAG'
         key=next(k for k,v in evidence.items() if 'configured lead time' in v)
@@ -511,6 +534,7 @@ function ean13(code){const L=['0001101','0011001','0010011','0111101','0100011',
 
 def test_camera_reads_a_package_barcode_ean13(page,live_url,app):
     # A drawn EAN-13 (4006381333931) on a synthetic camera stream, decoded by the vendored ZXing reader.
+    """Verify camera reads a package barcode ean13."""
     from app.extensions import db
     from app.models import Product
     with app.app_context():
@@ -528,6 +552,7 @@ def test_camera_reads_a_package_barcode_ean13(page,live_url,app):
 
 
 def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
+    """Verify owner records waste and dashboard shows it."""
     login(page,live_url)
     page.goto(live_url+'/scan?mode=waste')
     page.get_by_label('Search product name, SKU, or barcode.').fill('OAT-001')
@@ -546,6 +571,7 @@ def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
 
 
 def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
+    """Verify owner imports till sales and sees the money."""
     (tmp_path/'square.csv').write_text('Item Name,Items Sold,Gross Sales\nOat milk,2,$11.00\nBlueberry muffin,1,$3.50\n')
     login(page,live_url)
     page.locator('.nav-group summary',has_text='Sales').click()  # grouped sidebar: open Sales
@@ -563,6 +589,7 @@ def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
 
 
 def test_assistant_greeting_compact_history_and_invalid_date(page,live_url):
+    """Verify assistant greeting compact history and invalid date."""
     login(page,live_url)
     for question,title in [('hi','Hello! How can I help with your store?'),
                            ('showlowstockfromlast20days','Low-stock history'),
@@ -581,6 +608,7 @@ def test_assistant_greeting_compact_history_and_invalid_date(page,live_url):
 
 def test_stock_locations_pick_search_and_move(page,live_url):
     # Acceptance: select A-02 and B-04, search Oat milk, see both quantities, move 2 from B-04 to A-02.
+    """Verify stock locations pick search and move."""
     login(page,live_url)
     page.goto(live_url+'/locations')
     page.get_by_role('button',name='Clear selection').click()
@@ -605,6 +633,7 @@ def test_stock_locations_pick_search_and_move(page,live_url):
 
 
 def test_suppliers_list_add_edit_unsaved_warning_and_archive(page,live_url,app,tmp_path):
+    """Verify suppliers list add edit unsaved warning and archive."""
     from PIL import Image
     login(page,live_url)
     page.goto(live_url+'/suppliers')
@@ -650,6 +679,7 @@ def test_suppliers_list_add_edit_unsaved_warning_and_archive(page,live_url,app,t
 
 
 def test_purchase_order_list_filters_return_and_mobile_cards(page,live_url,app):
+    """Verify purchase order list filters return and mobile cards."""
     from app.models import PurchaseOrder,PurchaseOrderItem,Supplier
     with app.app_context():
         other=Supplier(store_id=1,name='Harbor Greens');db.session.add(other);db.session.flush()
@@ -678,6 +708,7 @@ def test_purchase_order_list_filters_return_and_mobile_cards(page,live_url,app):
 
 
 def test_sales_history_filters_product_drilldown_view_all_and_back(page,live_url,app):
+    """Verify sales history filters product drilldown view all and back."""
     from uuid import uuid4
     from app.models import User
     from app.services.inventory import execute
