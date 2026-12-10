@@ -117,6 +117,7 @@ def test_open_food_facts_parsing_and_failures(monkeypatch):
         def read(self, n):
             """Read fixture data for this test."""
             return json.dumps(self.body).encode()
+    monkeypatch.setenv('BARCODE_LOOKUP', 'on')
     body = {'status': 1, 'product': {'product_name': 'Oat Drink', 'brands': 'Oatly,Oatly AB', 'quantity': '1 L',
                                       'categories': 'Plant-based foods, Milk substitutes, en:oat-milks'}}
     monkeypatch.setattr(product_lookup.urllib.request, 'urlopen', lambda req, timeout: Reply(body))
@@ -223,3 +224,15 @@ def test_demo_seed_links_the_printed_barcodes():
     rows = list(csv.DictReader((Path(__file__).parent / 'fixtures' / 'samples' / 'demo_barcodes.csv').open()))
     source = (Path(__file__).parents[1] / 'app' / 'cli.py').read_text()
     assert len(rows) == 18 and all(r['Barcode (EAN-13)'] in source for r in rows)
+
+
+def test_scan_page_shows_online_details_for_an_unknown_barcode(signed_in, monkeypatch):
+    """An unknown retail barcode on Scan & update shows the Open Food Facts name and an Add this product button."""
+    monkeypatch.setattr(product_lookup, 'lookup', lambda code: {'name': 'Lindt Excellence 85% cacao 100g', 'brand': 'Lindt',
+                                                                 'size': '100g', 'category': 'Dark chocolate bars', 'description': ''})
+    page = signed_in.post('/scan', data={'code': '3046920022606'}).get_data(as_text=True)
+    assert 'Found online' in page and 'Lindt Excellence 85% cacao 100g' in page and 'Add this product' in page
+    assert 'barcode=3046920022606' in page
+    monkeypatch.setattr(product_lookup, 'lookup', lambda code: None)
+    page = signed_in.post('/scan', data={'code': '3046920022606'}).get_data(as_text=True)
+    assert 'Product not found' in page and 'Found online' not in page

@@ -184,3 +184,17 @@ def test_action_preselects_the_likely_location(signed_in):
     assert selected(signed_in.get('/inventory/sale?product_id=1').get_data(as_text=True)).group(1) == '1'
     assert selected(signed_in.get('/inventory/transfer?product_id=1').get_data(as_text=True)).group(1) == '2'
     assert selected(signed_in.get('/inventory/receipt?product_id=1').get_data(as_text=True)).group(1) == '2'
+
+
+def test_login_page_lists_demo_sign_ins_only_while_they_are_the_public_defaults(client, monkeypatch):
+    """Local demo: the sign-in page shows the default demo logins; custom passwords and production hide them."""
+    monkeypatch.setenv('DEMO_OWNER_PASSWORD', 'StockSense-owner'); monkeypatch.setenv('DEMO_STAFF_PASSWORD', 'StockSense-staff')
+    page = client.get('/login').get_data(as_text=True)
+    assert 'Demo store sign-ins' in page and 'StockSense-owner' in page and 'StockSense-staff' in page
+    monkeypatch.setenv('DEMO_STAFF_PASSWORD', 'a-private-password')
+    page = client.get('/login').get_data(as_text=True)
+    assert 'StockSense-owner' in page and 'a-private-password' not in page and 'StockSense-staff' not in page
+    monkeypatch.setenv('APP_ENV', 'production')
+    assert 'Demo store sign-ins' not in client.get('/login').get_data(as_text=True)
+    monkeypatch.delenv('DEMO_OWNER_PASSWORD'); monkeypatch.delenv('DEMO_STAFF_PASSWORD'); monkeypatch.delenv('APP_ENV')
+    assert 'Demo store sign-ins' not in client.get('/login').get_data(as_text=True)

@@ -11,6 +11,12 @@ from app.models import Store, User, Supplier, Product, Location, ShelfRule, now
 from app.services.inventory import execute
 
 
+@pytest.fixture(autouse=True)
+def no_internet_lookup(monkeypatch):
+    """Tests never call Open Food Facts; tests of the lookup itself switch it back on with a fake reply."""
+    monkeypatch.setenv('BARCODE_LOOKUP', 'off')
+
+
 @pytest.fixture
 def app(tmp_path):
     """Provide the app fixture for isolated tests."""

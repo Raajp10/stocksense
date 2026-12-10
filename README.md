@@ -26,9 +26,9 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, ru
 ./scripts/run_mvp.sh
 ```
 
-The launcher installs the locked environment, creates private demo credentials when `.env` is absent, migrates the database, seeds an empty database, checks stock reconciliation and opens a server at **http://127.0.0.1:5050**. Existing data and configuration are retained. For newly seeded accounts, read the owner/staff passwords from your local `.env` file (environment variables take precedence). Existing accounts keep their original passwords. Use `./scripts/run_mvp.sh --check` to prepare/check without starting a server, or `--port 5051` to choose another port.
+The launcher installs the locked environment, creates `.env` with the default demo sign-ins when it is absent, migrates the database, seeds an empty database, checks stock reconciliation and opens a server at **http://127.0.0.1:5050**. Existing data and configuration are retained. Sign in as **owner@stocksense.test / StockSense-owner** or **staff@stocksense.test / StockSense-staff** (also shown on the sign-in page). Existing accounts keep their original passwords. Use `./scripts/run_mvp.sh --check` to prepare/check without starting a server, or `--port 5051` to choose another port.
 
-A fresh clone shows the same store as the screenshots below: The Corner Café, owner Raaj Patel and staff Jamie Lee, 18 products with photos, 3 suppliers and 3 locations. Sales history is generated relative to the day you install, so dates and totals shift with the install date. Two things are private to each install and never committed: the generated passwords in `.env`, and an optional `GEMINI_API_KEY`. Without that key, Ask StockSense answers from store records using built-in mode.
+A fresh clone shows the same store as the screenshots below: The Corner Café, owner Raaj Patel and staff Jamie Lee, 18 products with photos, 3 suppliers and 3 locations. Sales history is generated relative to the day you install, so dates and totals shift with the install date. The only thing not included is an optional `GEMINI_API_KEY`, which stays private in each install's `.env`. Without that key, Ask StockSense answers from store records using built-in mode.
 
 This is the requested local prototype MVP. It runs without a hosting subscription. Paid Render deployment is a future release step; its prepared configuration is retained. See [MVP scope and handoff](docs/mvp-handoff.md).
 
@@ -78,9 +78,9 @@ uv run flask --app app reconcile
 uv run flask --app app run --port 5050
 ```
 
-Open **http://127.0.0.1:5050**. Sign in as `owner@stocksense.test` or `staff@stocksense.test` using the passwords you set. These are fictional local accounts. The seed includes a separate isolation-test owner (`other@stocksense.test`, same configured owner password); it has no access to the café. No passwords are shipped in the repository.
+Open **http://127.0.0.1:5050**. Sign in as `owner@stocksense.test` or `staff@stocksense.test` using the passwords you set (the launcher's defaults are `StockSense-owner` and `StockSense-staff`). These are fictional local accounts. The seed includes a separate isolation-test owner (`other@stocksense.test`, same configured owner password); it has no access to the café.
 
-The seed creates 18 products, three suppliers, three stock locations, 30 days of synthetic sales, a shelf rule, a draft and an approved order. It refuses to overwrite existing stores. `--reference-date YYYY-MM-DD` creates repeatable history for a specified day; normal setup uses today's Chicago business date. For a fresh demo, use a new database path rather than deleting your data. See [demo script](docs/demo-script.md).
+The seed creates 18 products, three suppliers, three stock locations, 30 days of synthetic sales, a shelf rule, a draft and an approved order. It refuses to overwrite existing stores. `--reference-date YYYY-MM-DD` creates repeatable history for a specified day; normal setup uses today's Chicago business date. For a fresh demo, use a new database path rather than deleting your data.
 
 Without uv, create a Python 3.12 virtual environment and `pip install -r requirements.txt`, then invoke `flask` from that environment. Development checks use the locked uv environment.
 

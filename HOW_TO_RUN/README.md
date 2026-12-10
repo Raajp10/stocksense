@@ -68,10 +68,10 @@ Options:
 
 | Role | Email | Password |
 |---|---|---|
-| Owner (full access) | `owner@stocksense.test` | the `DEMO_OWNER_PASSWORD` line in your `.env` |
-| Staff (sales, deliveries, counts) | `staff@stocksense.test` | the `DEMO_STAFF_PASSWORD` line in your `.env` |
+| Owner (full access) | `owner@stocksense.test` | `StockSense-owner` |
+| Staff (sales, deliveries, counts) | `staff@stocksense.test` | `StockSense-staff` |
 
-To see the passwords, run `cat .env` (macOS) or `type .env` (Windows) in the project folder. These are fictional local demo accounts. Passwords are never committed to Git.
+These fictional demo sign-ins are also shown on the sign-in page. They are written to `.env` the first time the app starts; change `DEMO_OWNER_PASSWORD` / `DEMO_STAFF_PASSWORD` there before seeding a new database if you want private passwords (the sign-in page then stops showing them). An older install keeps the passwords it was created with: delete `.env` and the `instance/` folder to start over with the defaults.
 
 ## 4. Fresh demo database
 
@@ -81,7 +81,7 @@ The reorder numbers use the **last 14 completed days** of sales. A database seed
 ./HOW_TO_RUN/fresh_demo.sh
 ```
 
-This creates a new database `instance/demo-YYYY-MM-DD.db` seeded for today. Your normal database is **not touched**. Then follow `docs/demo-script.md`. Oat milk shows 84 sold in 14 days, 6/day, target 30, stock 8 → **order 22**, the same example as the proposal slide.
+This creates a new database `instance/demo-YYYY-MM-DD.db` seeded for today. Your normal database is **not touched**. Oat milk shows 84 sold in 14 days, 6/day, target 30, stock 8 → **order 22**, the same example as the proposal slide.
 
 ## 5. Optional: free Google Gemini AI (Ask StockSense + bill reading)
 

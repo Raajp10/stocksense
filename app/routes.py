@@ -4,6 +4,7 @@ from decimal import Decimal, InvalidOperation
 from io import BytesIO, StringIO
 from pathlib import Path
 import csv
+import os
 import re
 from datetime import date
 from uuid import uuid4
@@ -118,7 +119,17 @@ def login_view():
             login_user(user)
             return redirect(url_for("dashboard.index"))
         flash("Email or password is incorrect.", "danger")
-    return render_template("login.html")
+    return render_template("login.html", demo_logins=_demo_logins())
+
+
+def _demo_logins():
+    """Local demo only: list the sign-ins when they are still the public defaults, so testers can log in."""
+    from .cli import DEFAULT_DEMO_PASSWORDS
+    if os.getenv("APP_ENV") == "production":
+        return []
+    logins = [("Owner", "owner@stocksense.test", DEFAULT_DEMO_PASSWORDS["owner"], "DEMO_OWNER_PASSWORD"),
+              ("Staff", "staff@stocksense.test", DEFAULT_DEMO_PASSWORDS["staff"], "DEMO_STAFF_PASSWORD")]
+    return [(role, email, password) for role, email, password, key in logins if os.getenv(key) == password]
 
 
 @auth.post("/logout")

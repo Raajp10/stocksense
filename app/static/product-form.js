@@ -90,4 +90,7 @@ form.querySelector('[data-scanner-stop]').addEventListener('click',stop);
 form.querySelector('[data-lookup-barcode]').addEventListener('click',lookup);
 field.addEventListener('keydown',e=>{/* Handle keyboard input for this control. */if(e.key==='Enter'){e.preventDefault();lookup();}});  // USB scanners end with Enter
 window.addEventListener('pagehide',stop);form.addEventListener('submit',stop);
+// Opened from "Add product" on the scan page with a barcode: fill the empty details straight away.
+const nameField=form.querySelector('[name="name"]');
+if(field.value.trim()&&nameField&&!nameField.value.trim())lookup();
 })();

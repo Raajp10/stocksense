@@ -16,7 +16,7 @@ The launcher uses localhost, which supports camera access on that same machine. 
 4. Open Reorder assistant, expand the calculation, select a product and create a supplier draft. Approve, check every delivery line and receive the complete order once.
 5. Inspect movement history. Sign in as staff to demonstrate restricted settings and owner exports.
 
-The deterministic scenario is covered by tests: starting shelf 3/backroom 5, sell 2 → 1/5, transfer 4 → 5/1, receive 24 → 5/25. The complete rehearsed narrative is in `demo-script.md`. Use a fresh separately seeded demo on the presentation day to keep historical sales aligned to that business date.
+The deterministic scenario is covered by tests: starting shelf 3/backroom 5, sell 2 → 1/5, transfer 4 → 5/1, receive 24 → 5/25. Use a fresh separately seeded demo on the presentation day to keep historical sales aligned to that business date.
 
 ## Included artifacts
 

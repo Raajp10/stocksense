@@ -63,6 +63,10 @@ USED = (3, 4, 5, 8, 11)        # 12 oz cups, 12 oz lids, paper napkins, cocoa po
 BOTH = (0, 1, 2, 6, 7, 9, 10)  # milks, coffee beans, tea and syrups: sold at the counter and used for drinks
 
 
+# Public sign-ins for the local demo store. Change them in .env for anything beyond a local demo.
+DEFAULT_DEMO_PASSWORDS = {'owner': 'StockSense-owner', 'staff': 'StockSense-staff'}
+
+
 def seed(app, reference=None):
     """Create the fictional demo store, users (passwords from .env), suppliers, locations, products, sales and orders. Refuses to overwrite."""
     # Demo passwords come from .env; nothing secret is stored in the repository.

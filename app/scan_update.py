@@ -27,6 +27,16 @@ def _page(product_id=None, action=None, form=None, **extra):
         order_id=request.values.get('order_id', ''), **extra)
 
 
+def _online_details(code):
+    """A retail barcode not in this store -> public product details from Open Food Facts, or None."""
+    from .services.scan import gtin_valid
+    from .services.product_lookup import lookup
+    digits = code if code.isdigit() else ''
+    if not digits or not gtin_valid(digits.zfill(13) if len(digits) == 12 else digits):
+        return None
+    return lookup(digits)
+
+
 def scan_page():
     """Delegated from inventory.scan so existing navigation and order-line scans keep their URLs."""
     code = request.values.get('code', '').strip()
@@ -58,10 +68,11 @@ def scan_page():
                 return redirect(url_for('inventory.scan', product_id=p.id, action=mode if mode in ACTIONS else None))
         except DomainError as exc:
             error = str(exc)
+        online = _online_details(code) if not results and not error else None
         return render_template('scan.html', state={}, action=None, actions=ACTIONS, form={}, code=code[:200],
             results=results[:50], more_results=len(results)>50, unknown=not results, error=error,
             order_id=order_id, intended_action=mode if mode in ACTIONS else None,
-            add_code=code if BARCODE.fullmatch(code) else '')
+            add_code=code if BARCODE.fullmatch(code) else '', online=online)
     ident = request.args.get('product_id')
     try:
         if ident and order:
