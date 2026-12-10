@@ -73,10 +73,7 @@ Options:
 
 To see the passwords, run `cat .env` (macOS) or `type .env` (Windows) in the project folder. These are fictional local demo accounts. Passwords are never committed to Git.
 
-## 4. Fresh demo for class (December 9)
-
-**Easiest:** double-click `DEMO/START_DEMO_MAC.command`. It does everything below and also opens Chrome and the demo bills folder. Then follow `DEMO/DEMO_SCRIPT.md`.
-
+## 4. Fresh demo database
 
 The reorder numbers use the **last 14 completed days** of sales. A database seeded weeks ago has old sales, so the demo numbers drift. On demo day, run:
 

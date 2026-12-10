@@ -124,7 +124,7 @@ def test_money_insights_on_the_demo_seed(tmp_path, monkeypatch):
         assert m['gross_profit'] > 0 and 20 < m['margin'] < 60
         assert m['at_risk'][0]['product'].sku == 'OAT-001'  # 8 cartons, ~6/day, 3-day lead time
         assert any(t['product'].name == 'New seasonal blend' for t in m['tied'])
-        demo_file = Path('DEMO/excel/square_item_sales.csv').read_bytes()
+        demo_file = Path('tests/fixtures/square_item_sales.csv').read_bytes()
         result = preview(1, read_rows(demo_file, 'square_item_sales.csv'), demo_file)
         assert len(result['lines']) == 5 and result['problems'] == 2 and not result['blocked']  # muffin unknown; cups are used, not sold
         assert any('used in the store' in e for r in result['rows'] for e in r['errors'])

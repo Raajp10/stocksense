@@ -91,7 +91,7 @@ def seed(app, reference=None):
         description='Glass-door fridge for milk',directions='Behind the counter, under the coffee machine')
     db.session.add_all([shelf,back,fridge]);db.session.flush()
     names=['Oat milk','Almond milk','Whole milk','12 oz cups','12 oz lids','Paper napkins','Coffee beans','Earl Grey tea','Cocoa powder','Vanilla syrup','Caramel syrup','Sugar sachets','Croissants','Granola bars','Sparkling water','Orange juice','New seasonal blend','Gift cards']
-    # Printable demo barcodes (DEMO/barcodes/demo_barcodes.pdf): valid EAN-13 codes in the GS1 in-store
+    # Demo barcodes: valid EAN-13 codes in the GS1 in-store
     # range (prefix 2), so they can never clash with a real retail product's barcode.
     barcodes=['2169446567466','2268126837483','2324841706654','2364160528490','2461267020954','2469172703450',
         '2538614345203','2544495372245','2580028159631','2606131394087','2676734031474','2678739976682',

@@ -29,7 +29,6 @@ Rule of thumb: **views never change stock themselves**. They call `services/inve
 | `scripts/` | Launcher, `check_gemini.py` (live free-Gemini check), report builder, screenshot capture, fresh-install check |
 | `benchmarks/bill_ocr/` | Bill OCR model benchmark: synthetic bill generator, scoring harness, results |
 | `docs/` | Report PDF and its source, architecture, requirements, test evidence, demo script, AI disclosure |
-| `DEMO/` | One-click class demo launchers, 5 sample bills and the click-by-click demo script |
 | `HOW_TO_RUN/` | This guide and the start scripts |
 | `pyproject.toml`, `uv.lock` | Dependencies, locked to exact versions |
 | `requirements.txt` | The same dependencies for plain `pip` |

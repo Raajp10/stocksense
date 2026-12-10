@@ -13,8 +13,6 @@ Latest full run, after the bill OCR upgrade (PP-OCRv6 + PP-OCRv4 fallback, parse
 | Bill OCR benchmark (6 engine setups, 63 synthetic bills + 40 real SROIE receipts) | Default auto mode: 99.1% line items exact (was 71.8%), 92.1% bills fully correct, real-receipt totals 62.5% (was 22.5%) | `docs/bill-ocr-benchmark.md`, `benchmarks/bill_ocr/results/` |
 | Hosted GitHub Actions before this update | Passed (Ask StockSense release `417e552`) | https://github.com/Raajp10/stocksense/actions/runs/45250542305 |
 | Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
-| One-click class demo (`DEMO/START_DEMO_MAC.command`) full rehearsal in Chromium | Passed: launcher, all 5 demo bills, sale, matching to existing products, safety block, Ask, staff 403 | `DEMO/DEMO_SCRIPT.md` numbers come from this run |
-| Excel product import + Excel bill on the one-click demo store | Passed: 7 new, 1 updated, 114 opening units; Excel bill matched imported products | `DEMO/excel/new_products.xlsx`, `DEMO/bills/6_supplier_bill.xlsx` |
 | Full-site crawl as owner and staff (status, console/page errors, broken images, labels, mobile overflow) | 208 page visits, no errors | Audit, November 29 |
 | Synthetic camera stream with drawn EAN-13 barcode (ZXing path) | Passed: opens the matching product | `test_camera_reads_a_package_barcode_ean13` |
 | Physical camera on actual demo device | Not run | Requires Raaj's device rehearsal |
@@ -41,8 +39,6 @@ Environment: macOS x86_64, CPython 3.12.14, locked Python dependencies, SQLite a
 | Hosted GitHub Actions | Passed for initial published implementation (`e189fb5`): SQLite, PostgreSQL, browser, migration/seed/reconcile | https://github.com/Raajp10/stocksense/actions/runs/40745866259 |
 | Render deployment and photo persistence after redeploy | Deferred beyond requested local prototype MVP | Prepared Blueprint retained |
 | Free Google Gemini (Ask + bill reader) live call | Not run here: API host blocked from this environment. Request/response handling tested with fixtures | Run `scripts/check_gemini.py` with your free key |
-| One-click class demo (`DEMO/START_DEMO_MAC.command`) full rehearsal in Chromium | Passed: launcher, all 5 demo bills, sale, matching to existing products, safety block, Ask, staff 403 | `DEMO/DEMO_SCRIPT.md` numbers come from this run |
-| Excel product import + Excel bill on the one-click demo store | Passed: 7 new, 1 updated, 114 opening units; Excel bill matched imported products | `DEMO/excel/new_products.xlsx`, `DEMO/bills/6_supplier_bill.xlsx` |
 | Full-site crawl as owner and staff (status, console/page errors, broken images, labels, mobile overflow) | 208 page visits, no errors | Audit, November 29 |
 | Synthetic camera stream with drawn EAN-13 barcode (ZXing path) | Passed: opens the matching product | `test_camera_reads_a_package_barcode_ean13` |
 | Physical camera on actual demo device | Not run | Requires Raaj's device/lighting/permission rehearsal |

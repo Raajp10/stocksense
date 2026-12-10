@@ -2,8 +2,6 @@
 
 A location-aware inventory and reorder assistant for a small café or shop. Built by Raaj Patel for Software Design I. Owners manage stock and suppliers; staff record sales, deliveries, transfers and physical counts. The reorder assistant explains its numbers using recent recorded sales.
 
-**Class demo: double-click `DEMO/START_DEMO_MAC.command` (Windows: `DEMO/START_DEMO_WINDOWS.bat`) and follow [DEMO/DEMO_SCRIPT.md](DEMO/DEMO_SCRIPT.md).**
-
 **New here? Start with [HOW_TO_RUN/README.md](HOW_TO_RUN/README.md)** for step-by-step setup (macOS/Windows, double-click start scripts, demo-day fresh database) and [HOW_TO_RUN/CODE_MAP.md](HOW_TO_RUN/CODE_MAP.md) for what every file does.
 
 ## Problem
@@ -179,4 +177,4 @@ The lightweight retrieval uses lexical BM25-style ranking, live SQLAlchemy recor
 
 Gemini uses the existing `.env` settings and receives the selected evidence when `ASK_GEMINI_ANSWER=on`. Set it to `off` for evidence-only mode without sharing records with Google. `ASK_PROVIDER=ollama` uses the local installed model; built-in mode retrieves evidence without an LLM. No model is downloaded by a question. Evidence covers up to 200 active products, 100 suppliers and the latest 50 orders, bills, count sheets and movements of each type. This is a store assistant, not a general web-search chatbot.
 
-For the live demo, use `DEMO/START_DEMO_MAC.command`, or run `./HOW_TO_RUN/fresh_demo.sh`. The dated demo database keeps recent sales and reorder examples current, without replacing your normal data.
+For a demo store with current dates, run `./HOW_TO_RUN/fresh_demo.sh`. The dated demo database keeps recent sales and reorder examples current, without replacing your normal data.
