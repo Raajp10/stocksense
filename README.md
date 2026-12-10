@@ -53,7 +53,7 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 - Owner-approved stock corrections with stale-count detection.
 - Shelf refill suggestions, separate from supplier purchasing.
 - Explainable 14-completed-day reorder recommendations and approved incoming stock.
-- Supplier drafts, editable quantities/destinations, approval, cancellation, full receipt once.
+- Supplier drafts, editable quantities/destinations, approval, cancellation, and full or partial receiving (the remaining quantity can be received later or cancelled; a repeated submission never adds stock twice).
 - Date-filtered Overview with owner-only cost metrics and CSV exports.
 - Ask StockSense: local AI or optional Gemini questions about stock, sales, product locations and reorder needs, grounded in validated read tools.
 - Local browser assets: the demo works without a CDN or AI service.
@@ -151,7 +151,7 @@ SQLite and uploads live in ignored `instance/` locally. Set `DATABASE_URL` for P
 
 ## Scope and limitations
 
-One store per user, whole-number units, custom product-type QR codes, full order receipts, no payments, fractional weights, returns, recipes, lot/expiry automation, supplier API or online manufacturer barcode database (barcodes are linked to products by the owner). Recorded sales can understate demand during stockouts. The formula is deterministic arithmetic, not learned forecasting. A new token for the same physical delivery cannot always be detected as a duplicate. Ask StockSense provides optional model-assisted read-only Q&A. Supplier email and PDF purchase orders remain future work.
+One store per user, whole-number units and custom product-type QR codes. Not included: payments, fractional weights, customer returns, recipes, lot/expiry automation and direct supplier integrations. Purchase orders can be downloaded as a PDF and a pre-written email opens in the user's own mail app; StockSense does not send email itself or confirm delivery. Barcodes in the store are linked to products by the owner; for an unknown retail barcode the product form and Scan & update look it up in the free Open Food Facts database, which may not list every product and whose details should be checked before saving. Recorded sales can understate demand during stockouts. The reorder formula is deterministic arithmetic, not learned forecasting. A new token for the same physical delivery cannot always be detected as a duplicate. Ask StockSense provides optional model-assisted read-only Q&A.
 
 Course deliverables include an executable application, public repository, a PDF report of at least 20 pages, and an in-class demonstration on December 9. Submission is December 13 by 11:59 p.m.; confirm the LMS timezone and demonstration timing. See the [report](docs/StockSense_Report.pdf), the [project proposal](docs/Project_Proposal.pptx) and the [AI-assisted testing record](docs/ai-usage.md).
 
