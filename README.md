@@ -28,14 +28,17 @@ With [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, ru
 
 The launcher installs the locked environment, creates private demo credentials when `.env` is absent, migrates the database, seeds an empty database, checks stock reconciliation and opens a server at **http://127.0.0.1:5050**. Existing data and configuration are retained. For newly seeded accounts, read the owner/staff passwords from your local `.env` file (environment variables take precedence). Existing accounts keep their original passwords. Use `./scripts/run_mvp.sh --check` to prepare/check without starting a server, or `--port 5051` to choose another port.
 
+A fresh clone shows the same store as the screenshots below: The Corner Café, owner Raaj Patel and staff Jamie Lee, 18 products with photos, 3 suppliers and 3 locations. Sales history is generated relative to the day you install, so dates and totals shift with the install date. Two things are private to each install and never committed: the generated passwords in `.env`, and an optional `GEMINI_API_KEY`. Without that key, Ask StockSense answers from store records using built-in mode.
+
 This is the requested local prototype MVP. It runs without a hosting subscription. Paid Render deployment is a future release step; its prepared configuration is retained. See [MVP scope and handoff](docs/mvp-handoff.md).
 
 ## Features
 
-- **Waste tracking:** record expired, damaged or spoiled stock with a reason. The dashboard shows waste units and cost, and waste never counts as sales demand.
-- **Needs-attention alerts:** the dashboard names items that are out, low or about to run out (with days left and the suggested order), and a sidebar badge shows on every page.
+- **Store Overview:** recorded revenue, inventory value, needs-attention tasks and waste for any date range; today's priorities, a daily sales bar chart (revenue or units), product insights and recent activity, each with a detail page.
+- **Waste tracking:** record expired, damaged or spoiled stock with a reason. The Overview shows waste units and cost, and waste never counts as sales demand.
+- **Needs-attention alerts:** the Overview names items that are out, low or about to run out (with days left and the suggested order), and a sidebar badge shows on every page.
 - **Supplier-ready orders:** download a purchase order as a PDF or open a pre-written email to the supplier.
-- **Design and motion:** readable type scale using the bundled Inter font everywhere (tabular figures for numbers), smooth page-to-page transitions, a dashboard load sequence (figures count up, the sales line draws in, attention items arrive in order) and feedback on actions. Everything respects the system's *reduce motion* setting.
+- **Design and motion:** readable type scale using the bundled Inter font everywhere (tabular figures for numbers), smooth page-to-page transitions and feedback on actions. Everything respects the system's *reduce motion* setting.
 - **Package barcodes:** EAN-13/UPC-A/EAN-8/Code 128 on products (check digits validated), scanned by camera (BarcodeDetector or bundled ZXing) or by a USB scanner.
 - **Till sales import:** upload the item-sales export from Square, Toast, Clover or any till (CSV/Excel). Items are matched by SKU, barcode or name, stock comes off shelf-first, and the same report can't be recorded twice.
 - **Business insights:** owner Overview panel with gross profit and margin, cash tied up in slow stock, and sales at risk before the next delivery; profit per unit on each product page. See `docs/business-case.md` for the pricing and pilot plan.
@@ -43,7 +46,7 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 - Whole-list receipt/email importing (photos, PDF, Excel, CSV, email): photos, text/scanned PDFs, CSV, `.eml`, HTML and pasted text; editable supplier/product matching; review before receiving.
 - Annual/cycle count sheets covering many products and locations, assignment, blind staff counts, saved progress, owner variance approval and recounts.
 - Visual product cards, category navigation, status/location filters, sorting, compact table option and direct stock actions.
-- Owner/staff sign-in, server-side permissions, store isolation and CSRF protection.
+- Owner/staff sign-in, server-side permissions, store isolation and CSRF protection. Owners add, edit and deactivate staff accounts under Settings → Team access, and a store always keeps at least one active Owner.
 - Products, suppliers, prices, photos, descriptions, stable printable QR labels.
 - Camera QR lookup with manual SKU fallback, explicit review and confirmation.
 - Stock per shelf/backroom, atomic sales and receipts, transfers and movement history.
@@ -51,7 +54,7 @@ This is the requested local prototype MVP. It runs without a hosting subscriptio
 - Shelf refill suggestions, separate from supplier purchasing.
 - Explainable 14-completed-day reorder recommendations and approved incoming stock.
 - Supplier drafts, editable quantities/destinations, approval, cancellation, full receipt once.
-- Dashboard, dated sales chart, fastest/slowest products, owner-only cost metrics and CSV exports.
+- Date-filtered Overview with owner-only cost metrics and CSV exports.
 - Ask StockSense: local AI or optional Gemini questions about stock, sales, product locations and reorder needs, grounded in validated read tools.
 - Local browser assets: the demo works without a CDN or AI service.
 

@@ -22,6 +22,8 @@ with sync_playwright() as p:
     page.wait_for_url('http://127.0.0.1:5050/')
     for name,path in [('overview','/'),('products','/products'),('scanner','/scan?mode=sale'),('locations','/locations'),('reorder','/reorder'),('refills','/refills'),('product','/products/1'),('imports','/imports'),('stocktakes','/counts')]:
         page.goto('http://127.0.0.1:5050'+path);page.wait_for_load_state('networkidle');page.screenshot(path=str(output/(name+'.png')),full_page=True);page.screenshot(path=str(output/(name+'-report.png')),full_page=False)
+    page.goto('http://127.0.0.1:5050/');page.wait_for_load_state('networkidle')
+    page.locator('section:has(#business-heading)').screenshot(path=str(output/'money-panel.png'))  # owner Business insights
     page.set_viewport_size({'width':390,'height':844});page.goto('http://127.0.0.1:5050/scan?mode=sale')
     page.screenshot(path=str(output/'mobile-scanner.png'),full_page=True)
     assert not errors,errors
