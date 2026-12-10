@@ -41,7 +41,7 @@ def test_lone_amount_that_does_not_close_the_gap_is_not_tax():
 def test_demo_tax_bill_photo_balances_and_a_misread_quantity_is_blocked():
     """Verify demo tax bill photo balances and a misread quantity is blocked."""
     from app.services.document_checks import inspect_document
-    photo = Path(__file__).parents[1] / 'DEMO' / 'bills' / '4_tricky_handwritten_with_tax.jpg'
+    photo = Path(__file__).parent / 'fixtures' / 'demo' / '4_tricky_handwritten_with_tax.jpg'
     data = parse_text(extract_document(photo.read_bytes(), photo.name))
     assert data['metadata']['tax'] == '8.57' and data['validation']['balanced']
     lines = [dict(l) for l in data['lines']]
