@@ -431,3 +431,5 @@ td,th,.stat h2,.stock-total,.money-cell>strong,.stock-card b,.loc-group meter+sm
 .sales-actions{margin-top:16px}
 /* Shown where Sell is hidden because the product has no selling price yet. */
 .no-price-note{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:#fff8e6;color:#6b4e00;font-size:14px}
+.demo-logins{margin-top:26px;padding:16px 18px;border-radius:9px;background:#f3f5ec;font-size:13px}.demo-logins p{margin:0 0 8px;font-weight:600;color:#53634e}.demo-login{display:grid;grid-template-columns:52px 1fr auto;gap:10px;padding:5px 0;color:var(--ink)}.demo-login span:first-child{color:var(--muted)}.demo-login span:last-child{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+@media(max-width:700px){.demo-login{grid-template-columns:52px 1fr;row-gap:2px}.demo-login span:last-child{grid-column:2}}
