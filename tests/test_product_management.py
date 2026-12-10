@@ -220,6 +220,6 @@ def test_demo_seed_links_the_printed_barcodes():
     import csv
     from pathlib import Path
     from app.cli import seed  # noqa: F401  (the list lives in seed; the sheet must match it)
-    rows = list(csv.DictReader((Path(__file__).parent / 'fixtures' / 'demo' / 'demo_barcodes.csv').open()))
+    rows = list(csv.DictReader((Path(__file__).parent / 'fixtures' / 'samples' / 'demo_barcodes.csv').open()))
     source = (Path(__file__).parents[1] / 'app' / 'cli.py').read_text()
     assert len(rows) == 18 and all(r['Barcode (EAN-13)'] in source for r in rows)

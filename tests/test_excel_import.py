@@ -125,6 +125,6 @@ def test_excel_supplier_bill_reads_like_any_other_bill():
 
 def test_demo_excel_files_are_valid():
     """Verify demo excel files are valid."""
-    root = Path(__file__).parent / 'fixtures' / 'demo'
+    root = Path(__file__).parent / 'fixtures' / 'samples'
     assert parse_text(extract_document((root / '6_supplier_bill.xlsx').read_bytes(), '6_supplier_bill.xlsx'))['validation']['balanced']
     assert len(read_rows((root / 'new_products.xlsx').read_bytes(), 'new_products.xlsx')) == 9
