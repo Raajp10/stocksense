@@ -13,10 +13,10 @@ An independent café or bakery with 1–3 locations. The owner does the ordering
 | "Do I have to type every sale?" | No. Upload the till's item-sales export; StockSense matches items, takes them off stock and blocks importing the same report twice | **Import till sales** |
 | "Do I have to type every delivery?" | No. Photo, PDF, email or spreadsheet bill is read locally (99.1% of line items exact in the benchmark), with a check screen before stock changes | **Receive & import** |
 | "What should I order today?" | A formula the owner can check: average daily sales × (lead + safety days) − stock − already ordered | **Reorder assistant** |
-| "Am I making money on it?" | Gross profit and margin for any dates, plus profit per unit on every product | **Overview → Where the money is**, product page |
-| "Where is my cash stuck?" | Stock beyond 30 days of sales, valued at cost (the demo café has about $1,385 tied up, almost half of it in one product that hasn't sold in two weeks) | **Where the money is** |
-| "What will I lose if I don't order now?" | Sales at risk: units short before a delivery ordered today can arrive, at selling price | **Where the money is** |
-| "What did I throw away?" | Waste by reason (expired, damaged, spoiled), valued at cost, never counted as a sale | **Overview → Thrown away** |
+| "Am I making money on it?" | Gross profit and margin for any dates, plus profit per unit on every product | **Overview → Business insights → View breakdown**, product page |
+| "Where is my cash stuck?" | Stock beyond 30 days of sales, valued at cost | **Overview → Business insights → Review slow stock** |
+| "What will I lose if I don't order now?" | Sales at risk: units short before a delivery ordered today can arrive, at selling price | **Overview → Business insights → Review risk** |
+| "What did I throw away?" | Waste by reason (expired, damaged, spoiled), valued at cost, never counted as a sale | **Overview → Waste value** (waste records) |
 | "Can staff mess things up?" | Staff can't see costs or change prices; every stock change is in a ledger; stock can't go negative | Roles, product history |
 | "Setup?" | Import the product list from Excel; print QR labels; barcodes already on packages also scan | **Products → Import from Excel** |
 

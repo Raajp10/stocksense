@@ -566,8 +566,8 @@ def test_owner_records_waste_and_dashboard_shows_it(page,live_url):
     page.locator('[data-confirm-button]').click()
     expect(page.get_by_role('heading',name='Update recorded')).to_be_visible()
     page.goto(live_url+'/')
-    expect(page.get_by_role('heading',name='Thrown away')).to_be_visible()
-    expect(page.locator('.waste-panel')).to_contain_text('Oat milk')
+    page.locator('a.ov-stat',has_text='Waste value').click()  # Overview waste card opens its detail view
+    expect(page.locator('.ov-activity-list')).to_contain_text('Oat milk')
 
 
 def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
@@ -584,8 +584,9 @@ def test_owner_imports_till_sales_and_sees_the_money(page,live_url,tmp_path):
     expect(page.get_by_role('heading',name='Sales history')).to_be_visible()  # lands on what was just imported
     expect(page.get_by_label('Source')).to_have_value('imported')
     page.goto(live_url+'/')
-    expect(page.get_by_role('heading',name='Where the money is')).to_be_visible()
-    expect(page.get_by_text('Gross profit')).to_be_visible()
+    expect(page.locator('a.ov-stat',has_text='Recorded revenue')).to_be_visible()
+    page.goto(live_url+'/?view=profit')
+    expect(page.get_by_role('heading',name='Estimated gross profit at current cost')).to_be_visible()
 
 
 def test_assistant_greeting_compact_history_and_invalid_date(page,live_url):
